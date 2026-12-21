@@ -29,7 +29,7 @@ mod ocr;
 mod ocr_layout;
 #[cfg(windows)]
 mod screen_capture;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod unsupported;
 #[cfg(windows)]
 mod windows;
@@ -48,11 +48,14 @@ const MAX_CONCURRENT_CAPTURES: usize = 4;
 pub(crate) use debug::{
     request_debug_capture, reset_debug_capture, set_debug_capture_overrides, DEBUG_STATE_EVENT,
 };
+#[cfg(target_os = "macos")]
+pub(crate) use model::ContextBounds;
 pub(crate) use model::{
     is_blocked_app_name, normalized_app_stem, ActivationTarget, ActiveAppContextExtractionMethod,
     ActiveAppContextSummary, AppIdentity, CaptureOptions, CaptureStatus, CapturedActiveAppContext,
-    ContextBounds, TargetInjectionCheck, BUILTIN_SENSITIVE_APPS,
+    TargetInjectionCheck, BUILTIN_SENSITIVE_APPS,
 };
+
 pub(crate) use redact::redact_sensitive_text;
 
 pub(crate) fn truncate_selection_text(value: &str) -> (String, bool) {
@@ -85,7 +88,11 @@ pub(crate) fn capture_window_screenshot_data_url(
     {
         macos::capture_window_screenshot_data_url(target, blocked_apps, max_side)
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::capture_window_screenshot_data_url(target, blocked_apps, max_side)
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = (target, blocked_apps, max_side);
         Ok(None)
@@ -112,7 +119,11 @@ pub(crate) fn capture_for_ime_context(
     {
         macos::MacActiveAppContextProvider.capture(target, blocked_apps, options, cancelled)
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::LinuxActiveAppContextProvider.capture(target, blocked_apps, options, cancelled)
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         unsupported::UnsupportedActiveAppContextProvider.capture(
             target,
@@ -367,7 +378,20 @@ impl ContextCaptureService {
             native.ocr = Some(receiver);
             InitialCapture::Eager(native)
         };
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(target_os = "linux")]
+        let initial = {
+            let _ = defer_ocr;
+            let (reply, receiver) = oneshot::channel();
+            let mut native = self.begin_capture_inner(
+                target,
+                blocked_apps,
+                CaptureOptions::for_context(ocr_provider.clone()),
+                Supplement::Separate(ocr_provider, reply),
+            );
+            native.ocr = Some(receiver);
+            InitialCapture::Eager(native)
+        };
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         let initial = {
             let _ = defer_ocr;
             InitialCapture::Eager(self.begin_capture_inner(
@@ -497,7 +521,9 @@ impl ContextCaptureService {
         let fallback = windows::baseline_context(target, &blocked_apps, options.method);
         #[cfg(target_os = "macos")]
         let fallback = macos::baseline_context(target, &blocked_apps, options.method);
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(target_os = "linux")]
+        let fallback = linux::baseline_context(target, &blocked_apps, options.method);
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         let fallback = CapturedActiveAppContext {
             capture_method: options.method,
             process_id: target.process_id,
@@ -542,7 +568,9 @@ impl ContextCaptureService {
                 let provider = windows::WindowsActiveAppContextProvider;
                 #[cfg(target_os = "macos")]
                 let provider = macos::MacActiveAppContextProvider;
-                #[cfg(not(any(windows, target_os = "macos")))]
+                #[cfg(target_os = "linux")]
+                let provider = linux::LinuxActiveAppContextProvider;
+                #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
                 let provider = unsupported::UnsupportedActiveAppContextProvider;
                 let ocr_options = |ocr_provider| request.options.as_ocr(ocr_provider);
                 let result = provider.capture(
@@ -1026,7 +1054,11 @@ pub(crate) fn focused_target_editability(target: ActivationTarget) -> Result<Opt
     {
         return macos::focused_target_editability(target);
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        return crate::linux_native::a11y::focused_target_editability(target);
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = target;
         Ok(Some(false))
@@ -1042,7 +1074,11 @@ pub(crate) fn target_is_sensitive(target: ActivationTarget) -> Result<bool, Stri
     {
         return crate::macos_native::focused_input_is_secure(target.process_id);
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        return Ok(crate::linux_native::a11y::target_is_sensitive(target));
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = target;
         Ok(false)
@@ -1071,7 +1107,20 @@ pub(crate) fn inspect_target_for_injection(
             editable,
         });
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        let is_sensitive = crate::linux_native::a11y::target_is_sensitive(target);
+        let editable = if is_sensitive {
+            Some(false)
+        } else {
+            crate::linux_native::a11y::focused_target_editability(target)?
+        };
+        return Ok(TargetInjectionCheck {
+            is_sensitive,
+            editable,
+        });
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = target;
         Ok(TargetInjectionCheck {
@@ -1098,6 +1147,30 @@ pub(crate) fn app_identity(target: ActivationTarget) -> Option<AppIdentity> {
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         unsupported::app_identity(target)
+    }
+}
+
+/// 无活动窗口桥接的 Wayland 会话里按 AT-SPI 焦点解析前台软件身份。
+pub(crate) fn fallback_app_identity() -> Option<AppIdentity> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::fallback_app_identity()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// 仅供无活动窗口桥接的 Wayland 会话采集上下文使用，不参与窗口激活与注入。
+pub(crate) fn targetless_context_target() -> Option<ActivationTarget> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::targetless_context_target()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
     }
 }
 

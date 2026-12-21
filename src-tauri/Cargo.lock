@@ -5442,6 +5442,7 @@ dependencies = [
  "hmac",
  "hyper-util",
  "image",
+ "libc",
  "msime-engine",
  "msime-onnx-rerank",
  "nnnoiseless",

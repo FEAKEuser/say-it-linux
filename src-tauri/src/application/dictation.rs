@@ -1244,9 +1244,26 @@ async fn start_session(
         .then(crate::active_app_context::activation_target)
         .flatten();
     let activation_target = select_activation_target(trigger, activation_target, current_target);
-    let history_allowed = activation_target
-        .and_then(|target| crate::active_app_context::target_is_sensitive(target).ok())
-        .is_some_and(|sensitive| !sensitive);
+    let targetless_portal_injection = if cfg!(target_os = "linux") {
+        !trigger.is_floating_orb() && {
+            #[cfg(target_os = "linux")]
+            {
+                crate::linux_native::supports_targetless_injection()
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                false
+            }
+        }
+    } else {
+        false
+    };
+    let history_allowed = match activation_target {
+        Some(target) => crate::active_app_context::target_is_sensitive(target)
+            .ok()
+            .is_some_and(|sensitive| !sensitive),
+        None => targetless_portal_injection,
+    };
     let state = app.state::<RuntimeState>();
     let operation = state.dictation_runtime.operation.clone();
     let _guard = operation.lock().await;
@@ -1277,7 +1294,13 @@ async fn start_session(
         .map_err(|_| "听写快捷键配置锁失败")?
         .clone();
     // 先解析前台软件与命中听写方案，再冻结模型与后处理配置，避免后续静音断流/读屏/预热读到未覆写的值。
-    let app_identity = activation_target.and_then(crate::active_app_context::app_identity);
+    let app_identity = activation_target
+        .and_then(crate::active_app_context::app_identity)
+        .or_else(|| {
+            targetless_portal_injection
+                .then(crate::active_app_context::fallback_app_identity)
+                .flatten()
+        });
     let matched_profile = if assistant_request.is_some() {
         None
     } else {
@@ -1419,6 +1442,11 @@ async fn start_session(
     };
     let context_capture = if needs_context {
         activation_target
+            .or_else(|| {
+                targetless_portal_injection
+                    .then(crate::active_app_context::targetless_context_target)
+                    .flatten()
+            })
             .map(|target| {
                 let ocr_provider = resolve_active_app_context_ocr_provider(
                     &state,

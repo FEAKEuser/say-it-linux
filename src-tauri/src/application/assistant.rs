@@ -1768,7 +1768,14 @@ async fn select_last_delivery(
         tokio::time::sleep(std::time::Duration::from_millis(80)).await;
     }
     // 焦点不在输入框时，方向键会变成快退、翻页之类的操作。
+    // Linux 无障碍能确认不可编辑时拒绝；不暴露无障碍信息的应用返回 None，仍放行并用下方选区核对兜底，
+    // 以免「修改上一次听写」在 Electron/Qt 等应用上必然失败。
+    #[cfg(not(target_os = "linux"))]
     if crate::active_app_context::focused_target_editability(target)? != Some(true) {
+        return Err(NO_SELECTION_ERROR.into());
+    }
+    #[cfg(target_os = "linux")]
+    if crate::active_app_context::focused_target_editability(target)? == Some(false) {
         return Err(NO_SELECTION_ERROR.into());
     }
     move_caret(steps, true).await?;

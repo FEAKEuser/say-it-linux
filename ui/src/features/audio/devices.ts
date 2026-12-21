@@ -3,6 +3,7 @@ import { CMD, cmd } from "@/lib/tauri";
 
 export interface AudioDeviceInfo {
   name: string;
+  label?: string;
   isDefault: boolean;
 }
 

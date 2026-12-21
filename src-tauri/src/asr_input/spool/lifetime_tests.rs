@@ -56,12 +56,6 @@ fn operating_system_reclaims_files_after_forced_exit_without_rust_drop() {
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::inherit());
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                use windows::Win32::System::Threading::CREATE_NO_WINDOW;
-                command.creation_flags(CREATE_NO_WINDOW.0);
-            }
             let child = command.spawn().unwrap();
             let mut process = TestProcess { child, root };
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -75,13 +69,6 @@ fn operating_system_reclaims_files_after_forced_exit_without_rust_drop() {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(10));
-            }
-            #[cfg(windows)]
-            if case != "exit" {
-                assert!(
-                    std::fs::read_dir(&process.root).unwrap().count() > 1,
-                    "必须在文件仍被持有时强制结束"
-                );
             }
             if case != "exit" {
                 process.child.kill().unwrap();

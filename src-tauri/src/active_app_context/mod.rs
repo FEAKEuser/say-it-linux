@@ -1,39 +1,13 @@
-#[cfg(any(windows, target_os = "macos"))]
-mod cursor_overlay;
 mod debug;
 mod dynamic;
 mod redact;
 mod references;
-#[cfg(windows)]
-mod dynamic_monitor;
 mod linux;
-#[cfg(target_os = "macos")]
-mod macos;
-#[cfg(target_os = "macos")]
-mod macos_dynamic_monitor;
-#[cfg(target_os = "macos")]
-use macos_dynamic_monitor as dynamic_monitor;
 mod model;
-#[cfg(windows)]
-mod native_probe;
-#[cfg(windows)]
-pub(crate) mod pointer_probe;
-#[cfg(windows)]
-mod uia_point;
 mod normalize;
-#[cfg(windows)]
-mod ocr;
 mod ocr_layout;
-#[cfg(windows)]
-mod screen_capture;
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-mod unsupported;
-#[cfg(windows)]
-mod windows;
 
 use model::DICTATION_RESOLVE_WAIT;
-#[cfg(windows)]
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
@@ -44,8 +18,6 @@ const MAX_CONCURRENT_CAPTURES: usize = 4;
 pub(crate) use debug::{
     request_debug_capture, reset_debug_capture, set_debug_capture_overrides, DEBUG_STATE_EVENT,
 };
-#[cfg(target_os = "macos")]
-pub(crate) use model::ContextBounds;
 pub(crate) use model::{
     is_blocked_app_name, normalized_app_stem, ActivationTarget, ActiveAppContextExtractionMethod,
     ActiveAppContextSummary, AppIdentity, CaptureOptions, CaptureStatus, CapturedActiveAppContext,
@@ -60,10 +32,6 @@ pub(crate) fn truncate_selection_text(value: &str) -> (String, bool) {
 
 /// 判断当前前台窗口是否为截图工具的选区/蒙版窗口（Windows）。
 pub(crate) fn foreground_is_screen_capture() -> bool {
-    #[cfg(windows)]
-    {
-        windows::foreground_is_screen_capture()
-    }
     {
         false
     }
@@ -75,21 +43,8 @@ pub(crate) fn capture_window_screenshot_data_url(
     blocked_apps: &[String],
     max_side: u32,
 ) -> Result<Option<String>, String> {
-    #[cfg(windows)]
-    {
-        windows::capture_window_screenshot_data_url(target, blocked_apps, max_side)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::capture_window_screenshot_data_url(target, blocked_apps, max_side)
-    }
     {
         linux::capture_window_screenshot_data_url(target, blocked_apps, max_side)
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        let _ = (target, blocked_apps, max_side);
-        Ok(None)
     }
 }
 
@@ -105,25 +60,8 @@ pub(crate) fn capture_for_ime_context(
         method,
         crate::providers::capabilities::OcrProvider::default_local(),
     );
-    #[cfg(windows)]
-    {
-        windows::WindowsActiveAppContextProvider.capture(target, blocked_apps, options, cancelled)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::MacActiveAppContextProvider.capture(target, blocked_apps, options, cancelled)
-    }
     {
         linux::LinuxActiveAppContextProvider.capture(target, blocked_apps, options, cancelled)
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        unsupported::UnsupportedActiveAppContextProvider.capture(
-            target,
-            blocked_apps,
-            options,
-            cancelled,
-        )
     }
 }
 
@@ -212,17 +150,11 @@ impl ContextCaptureCancellation {
 
 pub(crate) struct DictationContextCaptureHandle {
     initial: InitialCapture,
-    /// 开了动态上下文时，说话过程中跟着用户的操作补充，见 `dynamic.rs`。
-    #[cfg(any(windows, target_os = "macos"))]
-    monitor: Option<dynamic_monitor::DynamicMonitor>,
 }
 
 /// 听写开头那一次读取。
 enum InitialCapture {
     Eager(ContextCaptureHandle),
-    /// 插件 OCR 可能按次收费：先读软件文字，不够时才在听写结束、确定要做智能处理后提交识别。
-    #[cfg(any(windows, target_os = "macos"))]
-    DeferredOcr(ContextCaptureHandle, DeferredOcrCaptureHandle),
 }
 
 impl DictationContextCaptureHandle {
@@ -230,41 +162,23 @@ impl DictationContextCaptureHandle {
     pub(crate) fn ready_for_prompt(&mut self) -> Option<String> {
         let context = match &mut self.initial {
             InitialCapture::Eager(handle) => handle.ready()?,
-            #[cfg(any(windows, target_os = "macos"))]
-            InitialCapture::DeferredOcr(handle, _) => handle.ready()?,
         };
-        #[cfg(any(windows, target_os = "macos"))]
-        if let Some(monitor) = &self.monitor {
-            return Some(context.format_with_dynamic(&monitor.entries()));
-        }
         Some(context.format_for_prompt())
     }
 
     /// 识别文字更新时记下已识别的字数，用来估计每个字是什么时候说的。没开动态上下文时什么也不做。
     pub(crate) fn note_transcript(&self, chars: usize) {
-        #[cfg(any(windows, target_os = "macos"))]
-        if let Some(monitor) = &self.monitor {
-            monitor.note_transcript(chars);
-        }
         let _ = chars;
     }
 
     /// 录音停了就不再观察用户的操作：收尾这段时间里切换窗口、移动鼠标不是说话时做的。
     pub(crate) fn stop_watching(&self) {
-        #[cfg(any(windows, target_os = "macos"))]
-        if let Some(monitor) = &self.monitor {
-            monitor.stop();
-        }
     }
 
     pub(crate) fn cancellation(&self) -> ContextCaptureCancellation {
         let cancelled = match &self.initial {
             InitialCapture::Eager(handle) => Arc::clone(&handle.cancelled),
-            #[cfg(any(windows, target_os = "macos"))]
-            InitialCapture::DeferredOcr(_, handle) => Arc::clone(&handle.cancelled),
         };
-        #[cfg(any(windows, target_os = "macos"))]
-        let monitor_closed = self.monitor.as_ref().map(dynamic_monitor::DynamicMonitor::closed);
         let monitor_closed = None;
         ContextCaptureCancellation {
             capture_cancelled: cancelled,
@@ -274,18 +188,7 @@ impl DictationContextCaptureHandle {
     }
 }
 
-#[cfg(windows)]
-type PlatformPreparedOcrCapture = windows::PreparedOcrCapture;
-#[cfg(target_os = "macos")]
-type PlatformPreparedOcrCapture = macos::PreparedOcrCapture;
 
-#[cfg(any(windows, target_os = "macos"))]
-pub(crate) struct DeferredOcrCaptureHandle {
-    deadline: std::time::Instant,
-    receiver: Option<oneshot::Receiver<PlatformPreparedOcrCapture>>,
-    cancelled: Arc<AtomicBool>,
-    fallback: CapturedActiveAppContext,
-}
 
 pub(crate) struct ContextCaptureService {
     latest: Arc<Mutex<Option<ActiveAppContextSummary>>>,
@@ -298,12 +201,6 @@ impl Drop for ContextCaptureHandle {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
-impl Drop for DeferredOcrCaptureHandle {
-    fn drop(&mut self) {
-        self.cancelled.store(true, Ordering::Release);
-    }
-}
 
 impl Default for ContextCaptureService {
     fn default() -> Self {
@@ -344,31 +241,6 @@ impl ContextCaptureService {
         defer_ocr: bool,
     ) -> DictationContextCaptureHandle {
         // 说话过程中跟着用户的操作补充上下文，Windows 与 macOS 上均启用。
-        #[cfg(any(windows, target_os = "macos"))]
-        let monitor = Some(dynamic_monitor::DynamicMonitor::start(target, blocked_apps.clone()));
-        #[cfg(any(windows, target_os = "macos"))]
-        let initial = if defer_ocr {
-            let native = self.begin_capture_inner(
-                target,
-                blocked_apps.clone(),
-                CaptureOptions::for_context(ocr_provider.clone()),
-                Supplement::No,
-            );
-            InitialCapture::DeferredOcr(
-                native,
-                self.begin_deferred_ocr_capture(target, blocked_apps, ocr_provider),
-            )
-        } else {
-            let (reply, receiver) = oneshot::channel();
-            let mut native = self.begin_capture_inner(
-                target,
-                blocked_apps,
-                CaptureOptions::for_context(ocr_provider.clone()),
-                Supplement::Separate(ocr_provider, reply),
-            );
-            native.ocr = Some(receiver);
-            InitialCapture::Eager(native)
-        };
         let initial = {
             let _ = defer_ocr;
             let (reply, receiver) = oneshot::channel();
@@ -380,21 +252,9 @@ impl ContextCaptureService {
             );
             native.ocr = Some(receiver);
             InitialCapture::Eager(native)
-        };
-        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-        let initial = {
-            let _ = defer_ocr;
-            InitialCapture::Eager(self.begin_capture_inner(
-                target,
-                blocked_apps,
-                CaptureOptions::for_context(ocr_provider),
-                Supplement::No,
-            ))
         };
         DictationContextCaptureHandle {
             initial,
-            #[cfg(any(windows, target_os = "macos"))]
-            monitor,
         }
     }
 
@@ -412,64 +272,6 @@ impl ContextCaptureService {
         self.begin_capture_inner(target, Vec::new(), options, Supplement::No)
     }
 
-    #[cfg(any(windows, target_os = "macos"))]
-    fn begin_deferred_ocr_capture(
-        &self,
-        target: ActivationTarget,
-        blocked_apps: Vec<String>,
-        ocr_provider: crate::providers::capabilities::OcrProvider,
-    ) -> DeferredOcrCaptureHandle {
-        let options =
-            CaptureOptions::for_method(ActiveAppContextExtractionMethod::Ocr, ocr_provider);
-        let deadline = options.deadline;
-        #[cfg(windows)]
-        let fallback = windows::baseline_context(target, &blocked_apps, options.method);
-        #[cfg(target_os = "macos")]
-        let fallback = macos::baseline_context(target, &blocked_apps, options.method);
-        let (reply, receiver) = oneshot::channel();
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let Some(permit) = try_acquire_capture(&self.in_flight) else {
-            let mut completed = fallback.clone();
-            if completed.status != CaptureStatus::Blocked {
-                completed.status = CaptureStatus::Failed;
-                completed
-                    .diagnostics
-                    .push("上下文任务繁忙，未执行密码检查与截图。".into());
-            }
-            let _ = reply.send(PlatformPreparedOcrCapture::without_image(
-                completed,
-                options.ocr_provider,
-                options.max_chars,
-            ));
-            return DeferredOcrCaptureHandle {
-                deadline,
-                receiver: Some(receiver),
-                cancelled,
-                fallback,
-            };
-        };
-        let thread_cancelled = Arc::clone(&cancelled);
-        let _ = std::thread::Builder::new()
-            .name("active-app-context-prepare".into())
-            .spawn(move || {
-                #[cfg(windows)]
-                let prepared =
-                    windows::prepare_ocr_capture(target, &blocked_apps, options, &thread_cancelled);
-                #[cfg(target_os = "macos")]
-                let prepared =
-                    macos::prepare_ocr_capture(target, &blocked_apps, options, &thread_cancelled);
-                // 接收方一拿到截图就可能立即申请 OCR 配额；先释放准备阶段配额，
-                // 避免并发上限已满时被自己的截图任务挡住。
-                drop(permit);
-                let _ = reply.send(prepared);
-            });
-        DeferredOcrCaptureHandle {
-            deadline,
-            receiver: Some(receiver),
-            cancelled,
-            fallback,
-        }
-    }
 
     pub(crate) fn begin_debug_capture(
         &self,
@@ -506,17 +308,7 @@ impl ContextCaptureService {
         let timeout = options.method.timeout();
         let started = options.deadline - timeout;
         let deadline = options.deadline;
-        #[cfg(windows)]
-        let fallback = windows::baseline_context(target, &blocked_apps, options.method);
-        #[cfg(target_os = "macos")]
-        let fallback = macos::baseline_context(target, &blocked_apps, options.method);
         let fallback = linux::baseline_context(target, &blocked_apps, options.method);
-        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-        let fallback = CapturedActiveAppContext {
-            capture_method: options.method,
-            process_id: target.process_id,
-            ..Default::default()
-        };
         let (reply, receiver) = oneshot::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         let Some(permit) = try_acquire_capture(&self.in_flight) else {
@@ -552,13 +344,7 @@ impl ContextCaptureService {
                     );
                     return;
                 }
-                #[cfg(windows)]
-                let provider = windows::WindowsActiveAppContextProvider;
-                #[cfg(target_os = "macos")]
-                let provider = macos::MacActiveAppContextProvider;
                 let provider = linux::LinuxActiveAppContextProvider;
-                #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-                let provider = unsupported::UnsupportedActiveAppContextProvider;
                 let ocr_options = |ocr_provider| request.options.as_ocr(ocr_provider);
                 let result = provider.capture(
                     request.target,
@@ -635,120 +421,13 @@ impl ContextCaptureService {
         &self,
         handle: DictationContextCaptureHandle,
     ) -> CapturedActiveAppContext {
-        #[cfg(any(windows, target_os = "macos"))]
-        let (entries, spoken) = match handle.monitor {
-            Some(monitor) => monitor.finish().await,
-            None => (Vec::new(), Vec::new()),
-        };
         #[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_mut))]
         let mut context = match handle.initial {
             InitialCapture::Eager(handle) => self.resolve_for_dictation(handle).await,
-            #[cfg(any(windows, target_os = "macos"))]
-            InitialCapture::DeferredOcr(native, deferred) => {
-                let native = self.resolve_for_dictation(native).await;
-                match native.needs_ocr_supplement() {
-                    true => {
-                        let ocr = self.resolve_deferred_ocr_for_dictation(deferred).await;
-                        native.with_ocr(&ocr)
-                    }
-                    false => native,
-                }
-            }
         };
-        #[cfg(any(windows, target_os = "macos"))]
-        {
-            context.dynamic = entries;
-            context.spoken = spoken;
-        }
         context
     }
 
-    #[cfg(any(windows, target_os = "macos"))]
-    async fn resolve_deferred_ocr_for_dictation(
-        &self,
-        mut handle: DeferredOcrCaptureHandle,
-    ) -> CapturedActiveAppContext {
-        let mut preparation_receiver = handle
-            .receiver
-            .take()
-            .expect("deferred OCR preparation should be resolved only once");
-        // 先取已经完成的开始阶段截图。听写本身可能超过准备截止时间，不能因此
-        // 丢弃早已准备好的截图；只有尚未完成的准备任务才受旧截止时间约束。
-        let preparation_remaining = handle
-            .deadline
-            .saturating_duration_since(std::time::Instant::now())
-            .min(DICTATION_RESOLVE_WAIT);
-        let prepared = match preparation_receiver.try_recv() {
-            Ok(prepared) => Some(prepared),
-            Err(TryRecvError::Closed) => None,
-            Err(TryRecvError::Empty) if preparation_remaining.is_zero() => None,
-            Err(TryRecvError::Empty) => {
-                match tokio::time::timeout(preparation_remaining, &mut preparation_receiver).await {
-                    Ok(Ok(prepared)) => Some(prepared),
-                    Ok(Err(_)) | Err(_) => None,
-                }
-            }
-        };
-        let Some(prepared) = prepared else {
-            return unverified_preparation_failure(
-                handle.fallback.clone(),
-                "OCR 截图准备未及时完成，未使用未经密码检查的窗口信息。",
-            );
-        };
-        if !prepared.has_image() {
-            return prepared.into_context();
-        }
-
-        let Some(permit) = try_acquire_capture(&self.in_flight) else {
-            return metadata_fallback(
-                prepared.into_context(),
-                "OCR 任务繁忙，仅使用基础窗口信息。",
-            );
-        };
-        // OCR 的总截止从真正提交识别时重新计时，不能复用听写开始时的截图截止。
-        let started = std::time::Instant::now();
-        let deadline = started + ActiveAppContextExtractionMethod::Ocr.timeout();
-        let fallback = prepared.context_for_fallback();
-        let (reply, mut receiver) = oneshot::channel();
-        let cancelled = Arc::clone(&handle.cancelled);
-        let worker_cancelled = Arc::clone(&cancelled);
-        let _ = std::thread::Builder::new()
-            .name("active-app-context-ocr".into())
-            .spawn(move || {
-                #[cfg(windows)]
-                let result = windows::recognize_prepared_ocr(prepared, deadline, &worker_cancelled);
-                #[cfg(target_os = "macos")]
-                let result = macos::recognize_prepared_ocr(prepared, deadline, &worker_cancelled);
-                drop(permit);
-                let _ = reply.send(result);
-            });
-
-        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        let mut result = match receiver.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Closed) => metadata_fallback(
-                fallback,
-                "OCR 工作线程在返回结果前断开，仅使用基础窗口信息。",
-            ),
-            Err(TryRecvError::Empty) if remaining.is_zero() => {
-                metadata_fallback(fallback, "OCR 已到截止，仅使用基础窗口信息。")
-            }
-            Err(TryRecvError::Empty) => {
-                match tokio::time::timeout(remaining, &mut receiver).await {
-                    Ok(Ok(result)) => result,
-                    Ok(Err(_)) => metadata_fallback(
-                        fallback,
-                        "OCR 工作线程在返回结果前断开，仅使用基础窗口信息。",
-                    ),
-                    Err(_) => metadata_fallback(fallback, "OCR 等待超时，仅使用基础窗口信息。"),
-                }
-            }
-        };
-        if result.status == CaptureStatus::TimedOut {
-            result.elapsed_ms = deadline.saturating_duration_since(started).as_millis() as u64;
-        }
-        result
-    }
 
     async fn resolve_with_wait(
         &self,
@@ -887,56 +566,16 @@ fn metadata_fallback(
     fallback
 }
 
-#[cfg(any(windows, target_os = "macos"))]
-fn unverified_preparation_failure(
-    mut fallback: CapturedActiveAppContext,
-    reason: impl Into<String>,
-) -> CapturedActiveAppContext {
-    if fallback.status != CaptureStatus::Blocked {
-        fallback.status = CaptureStatus::TimedOut;
-        fallback.diagnostics.push(reason.into());
-    }
-    fallback
-}
 
-#[cfg(windows)]
-pub(crate) fn configure_native_probe_path(path: PathBuf) {
-    native_probe::configure_path(path);
-}
 
 pub(crate) fn shutdown() {
-    #[cfg(windows)]
-    {
-        native_probe::shutdown();
-        ocr::shutdown();
-    }
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-pub(crate) fn reset_debug_capture() {}
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-pub(crate) fn set_debug_capture_overrides(
-    _ocr_model: Option<String>,
-    _max_capture_side: Option<u32>,
-) {
-}
 
 pub(crate) fn activation_target() -> Option<ActivationTarget> {
-    #[cfg(windows)]
-    {
-        windows::activation_target()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::activation_target()
-    }
     {
         linux::activation_target()
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        unsupported::activation_target()
     }
 }
 
@@ -947,21 +586,8 @@ pub(crate) fn same_activation_target(left: ActivationTarget, right: ActivationTa
 /// 恢复听写启动时的目标窗口。仅用于用户在悬浮窗确认失败降级后，避免原文被
 /// 注入到刚刚点击的悬浮 WebView 中。
 pub(crate) fn activate_target(target: ActivationTarget) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        windows::activate_target(target)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::activate_target(target)
-    }
     {
         linux::activate_target(target)
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        let _ = target;
-        Err("当前平台不支持恢复原输入窗口".into())
     }
 }
 
@@ -991,22 +617,6 @@ pub(crate) fn target_accepts_rapid_click_input(
     position: (i32, i32),
     cursor_is_ibeam: bool,
 ) -> bool {
-    #[cfg(windows)]
-    {
-        let Some(target) = target else {
-            return false;
-        };
-        let verdict = windows::rapid_click_input_verdict(target, position);
-        return should_trigger_rapid_click_input(verdict, cursor_is_ibeam);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let process_id = target.map_or(0, |value| value.process_id);
-        let verdict = macos::rapid_click_input_verdict(process_id, position);
-        let ibeam = matches!(verdict, InputHitEditability::Unknown)
-            && (cursor_is_ibeam || crate::macos_native::cursor_is_ibeam());
-        return should_trigger_rapid_click_input(verdict, ibeam);
-    }
     {
         let _ = (target, position);
         cursor_is_ibeam
@@ -1015,10 +625,6 @@ pub(crate) fn target_accepts_rapid_click_input(
 
 /// 跨进程控件树检查超时时的快速兜底：直接依据系统工字光标裁决，不阻塞悬浮球唤出。
 pub(crate) fn rapid_click_timeout_fallback(cursor_is_ibeam: bool) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        return cursor_is_ibeam || crate::macos_native::cursor_is_ibeam();
-    }
     {
         cursor_is_ibeam
     }
@@ -1028,65 +634,20 @@ pub(crate) fn rapid_click_timeout_fallback(cursor_is_ibeam: bool) -> bool {
 /// 不暴露无障碍控件的软件（如 Qt 写的微信）焦点永远是整个窗口，只能判为 `None`；
 /// 调用方按误判的代价自己决定把 `None` 当成哪一边。
 pub(crate) fn focused_target_editability(target: ActivationTarget) -> Result<Option<bool>, String> {
-    #[cfg(windows)]
-    {
-        return windows::focused_target_editability(target);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        return macos::focused_target_editability(target);
-    }
     {
         return crate::linux_native::a11y::focused_target_editability(target);
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        let _ = target;
-        Ok(Some(false))
     }
 }
 
 pub(crate) fn target_is_sensitive(target: ActivationTarget) -> Result<bool, String> {
-    #[cfg(windows)]
-    {
-        return windows::focused_target_is_password(target);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        return crate::macos_native::focused_input_is_secure(target.process_id);
-    }
     {
         return Ok(crate::linux_native::a11y::target_is_sensitive(target));
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        let _ = target;
-        Ok(false)
     }
 }
 
 pub(crate) fn inspect_target_for_injection(
     target: ActivationTarget,
 ) -> Result<TargetInjectionCheck, String> {
-    #[cfg(windows)]
-    {
-        return windows::inspect_target_for_injection(target);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let is_sensitive = crate::macos_native::focused_input_is_secure(target.process_id)?;
-        if is_sensitive {
-            return Ok(TargetInjectionCheck {
-                is_sensitive: true,
-                editable: Some(false),
-            });
-        }
-        let editable = macos::focused_target_editability(target).unwrap_or(None);
-        return Ok(TargetInjectionCheck {
-            is_sensitive: false,
-            editable,
-        });
-    }
     {
         let is_sensitive = crate::linux_native::a11y::target_is_sensitive(target);
         let editable = if is_sensitive {
@@ -1099,32 +660,12 @@ pub(crate) fn inspect_target_for_injection(
             editable,
         });
     }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        let _ = target;
-        Ok(TargetInjectionCheck {
-            is_sensitive: false,
-            editable: None,
-        })
-    }
 }
 
 /// 听写启动时解析前台软件标识。同步、无跨进程调用，可在每次启动时无条件调用。
 pub(crate) fn app_identity(target: ActivationTarget) -> Option<AppIdentity> {
-    #[cfg(windows)]
-    {
-        windows::app_identity(target)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::app_identity(target)
-    }
     {
         linux::app_identity(target)
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        unsupported::app_identity(target)
     }
 }
 
@@ -1133,10 +674,6 @@ pub(crate) fn fallback_app_identity() -> Option<AppIdentity> {
     {
         linux::fallback_app_identity()
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        None
-    }
 }
 
 /// 仅供无活动窗口桥接的 Wayland 会话采集上下文使用，不参与窗口激活与注入。
@@ -1144,28 +681,12 @@ pub(crate) fn targetless_context_target() -> Option<ActivationTarget> {
     {
         linux::targetless_context_target()
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        None
-    }
 }
 
 /// 当前可切换的顶层窗口列表，供应用规则的软件下拉框使用。
 pub(crate) fn list_running_apps() -> Vec<AppIdentity> {
-    #[cfg(windows)]
-    {
-        windows::list_running_apps()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::list_running_apps()
-    }
     {
         linux::list_running_apps()
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        unsupported::list_running_apps()
     }
 }
 
@@ -1331,8 +852,6 @@ mod tests {
     fn eager_dictation_handle(handle: ContextCaptureHandle) -> DictationContextCaptureHandle {
         DictationContextCaptureHandle {
             initial: InitialCapture::Eager(handle),
-            #[cfg(any(windows, target_os = "macos"))]
-            monitor: None,
         }
     }
 
@@ -1411,50 +930,7 @@ mod tests {
         assert!(capture_cancelled.load(Ordering::Acquire));
     }
 
-    #[cfg(any(windows, target_os = "macos"))]
-    #[test]
-    fn unfinished_password_check_never_promotes_window_metadata() {
-        let result = unverified_preparation_failure(
-            CapturedActiveAppContext {
-                app_name: "password-manager".into(),
-                window_title: Some("secret".into()),
-                ..Default::default()
-            },
-            "未完成密码检查",
-        );
 
-        assert_eq!(result.status, CaptureStatus::TimedOut);
-        assert!(result.format_for_prompt().is_empty());
-    }
-
-    #[cfg(any(windows, target_os = "macos"))]
-    #[tokio::test]
-    async fn completed_preparation_survives_its_start_deadline() {
-        let service = ContextCaptureService::default();
-        let (sender, receiver) = oneshot::channel();
-        assert!(sender
-            .send(PlatformPreparedOcrCapture::without_image(
-                CapturedActiveAppContext {
-                    status: CaptureStatus::Sensitive,
-                    capture_method: ActiveAppContextExtractionMethod::Ocr,
-                    ..Default::default()
-                },
-                crate::providers::capabilities::OcrProvider::default_local(),
-                model::DEFAULT_MAX_CHARS,
-            ))
-            .is_ok());
-
-        let result = service
-            .resolve_deferred_ocr_for_dictation(DeferredOcrCaptureHandle {
-                deadline: std::time::Instant::now() - std::time::Duration::from_millis(1),
-                receiver: Some(receiver),
-                cancelled: Arc::new(AtomicBool::new(false)),
-                fallback: CapturedActiveAppContext::default(),
-            })
-            .await;
-
-        assert_eq!(result.status, CaptureStatus::Sensitive);
-    }
 
     #[test]
     fn capture_slots_are_bounded_and_released() {

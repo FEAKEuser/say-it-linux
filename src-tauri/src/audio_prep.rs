@@ -18,8 +18,6 @@ use symphonia::core::units::{Duration, TimeBase, Timestamp};
 mod resampler;
 pub(crate) use resampler::MonoResampler;
 
-#[cfg(all(test, windows))]
-mod performance_tests;
 
 pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 const OPUS_SAMPLE_RATE: u32 = 48_000;
@@ -27,7 +25,7 @@ const OPUS_MAX_FRAMES_PER_PACKET: usize = 5_760;
 
 /// 解码任意音视频文件的首个可解码音轨，下混为单声道并重采样到 16kHz。
 /// 返回 [-1, 1] 范围的 f32 PCM。
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(test)]
 pub fn decode_to_mono_16k(file_path: &str) -> Result<Vec<f32>, String> {
     let mut samples = Vec::new();
     let result = decode_with_symphonia(file_path, &mut || Ok(()), &mut |chunk| {
@@ -36,13 +34,6 @@ pub fn decode_to_mono_16k(file_path: &str) -> Result<Vec<f32>, String> {
     });
     match result {
         Ok(_) => Ok(samples),
-        #[cfg(target_os = "macos")]
-        Err(primary_error) => {
-            drop(samples);
-            crate::macos_native::decode_audio_file(Path::new(file_path)).map_err(|native_error| {
-                format!("{primary_error}；macOS 原生音频解码也失败：{native_error}")
-            })
-        }
         Err(error) => Err(error),
     }
 }
@@ -60,18 +51,6 @@ pub fn decode_mono_16k_chunks(
         let count = decode_with_symphonia(file_path, &mut check_cancel, &mut consume)?;
         check_cancel()?;
         Ok(count)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        // 原生回退可能发生在主解码器已输出部分音频之后。macOS 暂时先完整解码，
-        // 保持失败后可从头回退的语义，避免同一段语音重复送入识别器。
-        let samples = decode_to_mono_16k(file_path)?;
-        for chunk in samples.chunks(4096) {
-            check_cancel()?;
-            consume(chunk)?;
-        }
-        check_cancel()?;
-        Ok(samples.len() as u64)
     }
 }
 
@@ -743,40 +722,6 @@ mod tests {
         assert_eq!(parsed.output_gain, -256);
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn decode_uses_macos_fallback_for_alac() {
-        let formats = std::process::Command::new("/usr/bin/afconvert")
-            .arg("-hf")
-            .output()
-            .expect("query afconvert formats");
-        if !String::from_utf8_lossy(&formats.stdout).contains("'alac'") {
-            eprintln!("skip ALAC fallback test: this macOS afconvert cannot encode ALAC fixtures");
-            return;
-        }
-        let root = std::env::temp_dir().join(format!("say-it-alac-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
-        let wav = root.join("source.wav");
-        let alac = root.join("source.m4a");
-        write_test_stereo_wav(&wav, 1.0, 44_100);
-        let output = std::process::Command::new("/usr/bin/afconvert")
-            .args(["-f", "m4af", "-d", "alac"])
-            .arg(&wav)
-            .arg(&alac)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "afconvert failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-
-        let samples = decode_to_mono_16k(alac.to_str().unwrap()).unwrap();
-        assert!((samples.len() as i64 - 16_000).abs() < 1_600);
-        assert!(samples.iter().any(|sample| sample.abs() > 0.01));
-
-        std::fs::remove_dir_all(root).unwrap();
-    }
 
     fn encode_test_ogg_opus(samples: &[i16]) -> Vec<u8> {
         use audiopus::coder::Encoder;

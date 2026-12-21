@@ -748,34 +748,7 @@ fn probe_writable(target: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(windows)]
-fn free_space_bytes(path: &Path) -> Option<u64> {
-    use windows::core::HSTRING;
-    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    let wide = HSTRING::from(path.as_os_str());
-    let mut free: u64 = 0;
-    unsafe {
-        GetDiskFreeSpaceExW(
-            windows::core::PCWSTR(wide.as_ptr()),
-            Some(&mut free),
-            None,
-            None,
-        )
-        .ok()
-        .map(|_| free)
-    }
-}
 
-#[cfg(target_os = "macos")]
-fn free_space_bytes(path: &Path) -> Option<u64> {
-    match crate::macos_native::volume_available_capacity(path) {
-        Ok(capacity) => Some(capacity),
-        Err(error) => {
-            eprintln!("[data-root] {error}");
-            None
-        }
-    }
-}
 
 fn free_space_bytes(path: &Path) -> Option<u64> {
     use std::ffi::CString;
@@ -803,10 +776,6 @@ fn free_space_bytes(path: &Path) -> Option<u64> {
     Some(blocks.saturating_mul(block_size))
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn free_space_bytes(_path: &Path) -> Option<u64> {
-    None
-}
 
 fn ensure_free_space(target: &Path, required_bytes: u64) -> Result<(), String> {
     const MARGIN_BYTES: u64 = 64 * 1024 * 1024;
@@ -1182,17 +1151,6 @@ mod tests {
         assert_eq!(resolve_custom_target_dir(&lower, &default), lower);
 
         // 磁盘根目录自动追加 SayItData，且末尾已是 SayItData 时统一去掉尾斜杠。
-        #[cfg(windows)]
-        {
-            assert_eq!(
-                resolve_custom_target_dir(Path::new(r"D:\"), &default),
-                PathBuf::from(r"D:\SayItData")
-            );
-            assert_eq!(
-                resolve_custom_target_dir(Path::new(r"E:\SayItData\"), &default),
-                PathBuf::from(r"E:\SayItData")
-            );
-        }
         {
             assert_eq!(
                 resolve_custom_target_dir(Path::new("/"), &default),

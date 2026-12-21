@@ -37,8 +37,6 @@ const IME_CONTEXT_TOKENS: u64 = 2048;
 /// 一次前向最多验证的草稿 token 数（照抄上一版结果连续全中时才用满，平常 7 个）。每多一个，
 /// 要多留一份循环状态快照（4B 约 50 MB）。Apple 芯片上批量 16 每个 token 比批量 8 便宜约四分之一；
 /// Vulkan 上超过 8 个单次前向明显变贵。实测见 `docs/experience/本地听写整理模型的选型提速与显存实测.md`。
-#[cfg(target_os = "macos")]
-const DRAFT_TOKENS: u64 = 15;
 const DRAFT_TOKENS: u64 = 7;
 
 static ENGINE_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -50,13 +48,9 @@ pub(crate) fn configure_engine_path(path: PathBuf) {
 /// 安装后推理程序在主程序旁边（Tauri 打包 sidecar 时去掉目标三元组）；开发时用
 /// `npm run llm-engine:build` 放进 `src-tauri/binaries/` 的带三元组副本。
 pub(crate) fn bundled_engine_path() -> PathBuf {
-    #[cfg(windows)]
-    const TRIPLE: &str = "x86_64-pc-windows-msvc";
-    #[cfg(target_os = "macos")]
-    const TRIPLE: &str = "aarch64-apple-darwin";
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(target_arch = "x86_64")]
     const TRIPLE: &str = "x86_64-unknown-linux-gnu";
-    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    #[cfg(target_arch = "aarch64")]
     const TRIPLE: &str = "aarch64-unknown-linux-gnu";
     #[cfg(all(
         target_os = "linux",
@@ -1419,23 +1413,12 @@ async fn spawn_process(
 ) -> Result<Process, String> {
     let engine = ENGINE_PATH.get().ok_or("本地整理模型的推理程序未配置")?;
     // 推理程序要用 Vulkan 运行库（随显卡驱动安装），缺了它一初始化就会崩溃。
-    #[cfg(windows)]
-    if !std::env::var_os("SystemRoot")
-        .is_some_and(|root| PathBuf::from(root).join("System32").join("vulkan-1.dll").is_file())
-    {
-        return Err("这台电脑没有 Vulkan 运行库（通常随显卡驱动安装），本地整理模型无法运行".into());
-    }
     let mut command = Command::new(engine);
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    #[cfg(windows)]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
     let mut child = command
         .spawn()
         .map_err(|error| format!("启动本地整理模型失败：{error}"))?;

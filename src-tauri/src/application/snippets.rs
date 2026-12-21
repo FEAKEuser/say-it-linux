@@ -335,18 +335,6 @@ struct LocalDateTimeParts {
     weekday: u8,
 }
 
-#[cfg(windows)]
-fn current_local_datetime() -> LocalDateTimeParts {
-    let st = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    LocalDateTimeParts {
-        year: st.wYear,
-        month: st.wMonth as u8,
-        day: st.wDay as u8,
-        hour: st.wHour as u8,
-        minute: st.wMinute as u8,
-        weekday: (st.wDayOfWeek % 7) as u8,
-    }
-}
 
 fn current_local_datetime() -> LocalDateTimeParts {
     use std::ffi::{c_char, c_int, c_long};
@@ -407,21 +395,11 @@ fn weekday_zh(weekday: u8) -> &'static str {
 }
 
 fn read_clipboard_text_best_effort() -> String {
-    #[cfg(windows)]
-    crate::windows_native::wait_clipboard_restored();
-    #[cfg(target_os = "macos")]
-    crate::macos_native::wait_clipboard_restored();
     {
         return crate::linux_native::clipboard::read_text()
             .ok()
             .flatten()
             .unwrap_or_default();
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        arboard::Clipboard::new()
-            .and_then(|mut clipboard| clipboard.get_text())
-            .unwrap_or_default()
     }
 }
 

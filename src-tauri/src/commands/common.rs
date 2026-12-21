@@ -226,7 +226,6 @@ fn check_single_path_reveal_only(path: &std::path::Path) -> bool {
             return true;
         }
     }
-    #[cfg(unix)]
     if let Ok(meta) = std::fs::metadata(path) {
         use std::os::unix::fs::PermissionsExt;
         if meta.is_file() && (meta.permissions().mode() & 0o111) != 0 {
@@ -355,15 +354,6 @@ pub(crate) fn open_external_link(app: tauri::AppHandle, url: String) -> Result<(
 /// 麦克风权限是否已被用户拒绝。被拒后系统不再弹授权，界面据此给出打开系统设置的入口。
 #[tauri::command]
 pub(crate) fn microphone_permission_denied() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        crate::macos_native::microphone_authorization()
-            == crate::macos_native::MicrophoneAuthorization::Denied
-    }
-    #[cfg(windows)]
-    {
-        crate::desktop::microphone_privacy_denied()
-    }
     {
         false
     }
@@ -371,63 +361,6 @@ pub(crate) fn microphone_permission_denied() -> bool {
 
 /// 打开系统设置里对应的隐私授权页：accessibility、microphone、screen-recording、input-monitoring。
 pub(crate) fn open_privacy_settings_inner(app: &tauri::AppHandle, kind: &str) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        let (pane, helper_kind) = match kind {
-            "microphone" => ("Privacy_Microphone", None),
-            "accessibility" => {
-                if crate::macos_native::prepare_accessibility_permission(false).is_ok() {
-                    crate::macos_native::hide_permission_drag_helper();
-                    return Ok(());
-                }
-                // 先清掉升级后可能残留的旧 cdhash 僵尸授权，再把当前二进制重新注册进系统设置列表。
-                crate::macos_native::reset_stale_accessibility_tcc();
-                let granted = crate::macos_native::prepare_accessibility_permission(true).is_ok();
-                (
-                    "Privacy_Accessibility",
-                    (!granted).then_some(crate::macos_native::MacPermissionHelperKind::Accessibility),
-                )
-            }
-            "screen-recording" => {
-                crate::macos_native::request_screen_capture();
-                let granted = crate::macos_native::context_ocr_permissions(false).screen_recording;
-                (
-                    "Privacy_ScreenCapture",
-                    (!granted).then_some(crate::macos_native::MacPermissionHelperKind::ScreenRecording),
-                )
-            }
-            "input-monitoring" => {
-                crate::macos_native::request_input_monitoring();
-                let granted = crate::macos_native::input_monitoring_granted();
-                (
-                    "Privacy_ListenEvent",
-                    (!granted).then_some(crate::macos_native::MacPermissionHelperKind::InputMonitoring),
-                )
-            }
-            _ => return Err(format!("未知的隐私设置：{kind}")),
-        };
-        app.opener()
-            .open_url(
-                format!("x-apple.systempreferences:com.apple.preference.security?{pane}"),
-                None::<&str>,
-            )
-            .map_err(|err| format!("打开系统设置失败：{err}"))?;
-        if let Some(helper) = helper_kind {
-            crate::macos_native::show_permission_drag_helper(app, helper);
-        } else {
-            crate::macos_native::hide_permission_drag_helper();
-        }
-        Ok(())
-    }
-    #[cfg(windows)]
-    {
-        if kind != "microphone" {
-            return Err(format!("未知的隐私设置：{kind}"));
-        }
-        app.opener()
-            .open_url("ms-settings:privacy-microphone", None::<&str>)
-            .map_err(|err| format!("打开系统设置失败：{err}"))
-    }
     {
         let _ = (app, kind);
         Err("当前平台没有单独的隐私设置页".into())

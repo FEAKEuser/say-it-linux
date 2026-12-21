@@ -160,24 +160,8 @@ pub(crate) fn native_orb_cursor_over() -> bool {
 
 /// 指针的 DesktopPx 坐标。
 fn cursor_px() -> Option<(i32, i32)> {
-    #[cfg(windows)]
-    {
-        use windows::Win32::Foundation::POINT;
-        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-        let mut cursor = POINT::default();
-        unsafe { GetCursorPos(&mut cursor) }.ok()?;
-        Some((cursor.x, cursor.y))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        sayit_overlay_macos::cursor_px()
-    }
     {
         sayit_overlay_linux::cursor_px()
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        None
     }
 }
 

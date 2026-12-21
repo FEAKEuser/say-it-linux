@@ -1249,10 +1249,6 @@ async fn start_session(
             {
                 crate::linux_native::supports_targetless_injection()
             }
-            #[cfg(not(target_os = "linux"))]
-            {
-                false
-            }
         }
     } else {
         false
@@ -4208,10 +4204,6 @@ async fn finalize(app: AppHandle, epoch: u64) {
                 } else {
                     Err("语音输入开始时的目标窗口已丢失".into())
                 }
-                #[cfg(not(target_os = "linux"))]
-                {
-                    Err("语音输入开始时的目标窗口已丢失".into())
-                }
             }
         }
     };
@@ -5438,8 +5430,6 @@ const DEFER_MUTE_CUE_CAP: Duration = Duration::from_millis(450);
 /// 提示音样本写入输出流后额外等待的缓冲排空余量：
 /// Windows WASAPI 共享模式混音与驱动输出管线延迟略高，留 70ms 避免截断短音色尾音；
 /// macOS CoreAudio 输出延迟较低，30ms 即可完整放出。
-#[cfg(windows)]
-const DEFER_MUTE_DRAIN_MARGIN: Duration = Duration::from_millis(70);
 const DEFER_MUTE_DRAIN_MARGIN: Duration = Duration::from_millis(30);
 /// 等待原生音频线程完成冷开并开始播放的超时上限。
 const DEFER_MUTE_START_TIMEOUT: Duration = Duration::from_millis(250);
@@ -6526,16 +6516,6 @@ mod tests {
                 selected,
                 &[],
             );
-            #[cfg(windows)]
-            assert!(matches!(
-                provider,
-                crate::providers::capabilities::OcrProvider::PpOcr
-            ));
-            #[cfg(target_os = "macos")]
-            assert!(matches!(
-                provider,
-                crate::providers::capabilities::OcrProvider::System
-            ));
         }
     }
 

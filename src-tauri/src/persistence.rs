@@ -37,7 +37,6 @@ fn lock_credential_migration(file: &Path) -> Result<CredentialMigrationLock, Str
     let lock_path = file.with_extension("json.credentials-migration.lock");
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true);
-    #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
@@ -45,7 +44,6 @@ fn lock_credential_migration(file: &Path) -> Result<CredentialMigrationLock, Str
     let lock_file = options
         .open(&lock_path)
         .map_err(|error| format!("打开凭据迁移跨进程锁失败：{error}"))?;
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&lock_path, fs::Permissions::from_mode(0o600))

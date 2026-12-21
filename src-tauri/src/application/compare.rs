@@ -28,8 +28,6 @@ use crate::state::{AsrStreamInput, RuntimeState};
 mod playback;
 mod delivery;
 
-#[cfg(all(test, windows))]
-mod performance_tests;
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -827,7 +827,6 @@ fn latest_segment(directory: &Path, prefix: &str, day: &str) -> u32 {
 fn open_private_append(path: &Path) -> Result<File, String> {
     let mut options = OpenOptions::new();
     options.create(true).append(true);
-    #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
@@ -835,7 +834,6 @@ fn open_private_append(path: &Path) -> Result<File, String> {
     let file = options
         .open(path)
         .map_err(|error| format!("打开诊断日志失败：{error}"))?;
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
@@ -1073,7 +1071,6 @@ mod tests {
         let mut writer = RollingFile::new("say-it");
         writer.write(&directory, b"private").unwrap();
         let current = directory.join(format!("say-it-{}-000.jsonl", date_key(now_seconds())));
-        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(

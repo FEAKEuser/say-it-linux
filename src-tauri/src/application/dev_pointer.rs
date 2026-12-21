@@ -54,32 +54,6 @@ pub(crate) fn cancel() -> Value {
     current()
 }
 
-#[cfg(windows)]
-fn run(seconds: u64) {
-    std::thread::sleep(COUNTDOWN);
-    if cancelled().load(Ordering::Acquire) {
-        set(json!({"status":"idle"}));
-        return;
-    }
-    set(json!({"status":"running","seconds":seconds}));
-    let result = crate::active_app_context::pointer_probe::run(Duration::from_secs(seconds), cancelled());
-    let report = match result {
-        Ok(report) => report,
-        Err(error) => return set(json!({"status":"failed","error":error})),
-    };
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|time| time.as_millis()).unwrap_or(0);
-    let path = crate::application::dev_trace::traces_dir().join(format!("pointer-probe-{stamp}.json"));
-    let report = serde_json::to_value(&report).unwrap_or(Value::Null);
-    let written = std::fs::create_dir_all(path.parent().expect("追踪目录有上级"))
-        .and_then(|_| std::fs::write(&path, serde_json::to_vec_pretty(&report).unwrap_or_default()));
-    set(json!({
-        "status":"done",
-        "seconds":seconds,
-        "file":path.display().to_string(),
-        "writeError":written.err().map(|error| error.to_string()),
-        "report":report,
-    }));
-}
 
 fn run(_seconds: u64) {}
 

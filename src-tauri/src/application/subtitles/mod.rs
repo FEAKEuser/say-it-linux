@@ -2254,8 +2254,6 @@ mod tests {
 
         let spout: SubtitlePrefs =
             serde_json::from_value(json!({ "outputMode": "spout2" })).unwrap();
-        #[cfg(windows)]
-        assert_eq!(spout.effective_output_mode(), SubtitleOutputMode::Spout2);
         assert_eq!(spout.effective_output_mode(), SubtitleOutputMode::Desktop);
     }
 

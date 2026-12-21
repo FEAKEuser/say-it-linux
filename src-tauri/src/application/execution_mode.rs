@@ -146,12 +146,6 @@ pub(crate) fn is_local_asr_model_for_mode(state: &RuntimeState, model: &str) -> 
     if crate::commands::asr::is_local_asr_model(state, model) {
         return true;
     }
-    #[cfg(target_os = "macos")]
-    if crate::providers::registry::model_info(model)
-        .is_some_and(|info| info.provider_id == APPLE_SPEECH_PROVIDER_ID)
-    {
-        return true;
-    }
     false
 }
 
@@ -280,15 +274,6 @@ fn is_ready_local_asr_model(
             return true;
         }
     }
-    #[cfg(target_os = "macos")]
-    if let Some(info) = registry::model_info(model_id) {
-        if info.provider_id == APPLE_SPEECH_PROVIDER_ID
-            && info.scenes.iter().any(|s| s == scene)
-            && find_profile(providers, APPLE_SPEECH_PROVIDER_ID).is_some_and(|p| p.enabled)
-        {
-            return true;
-        }
-    }
     false
 }
 
@@ -320,17 +305,6 @@ fn pick_local_asr_model(
     });
     if let Some(best) = candidates.first() {
         return Some(best.id.clone());
-    }
-    #[cfg(target_os = "macos")]
-    if prefer_realtime
-        && find_profile(providers, APPLE_SPEECH_PROVIDER_ID).is_some_and(|p| p.enabled)
-    {
-        if let Some(info) = registry::models().iter().find(|info| {
-            info.provider_id == APPLE_SPEECH_PROVIDER_ID
-                && info.scenes.iter().any(|s| s == scene)
-        }) {
-            return Some(info.id.clone());
-        }
     }
     None
 }

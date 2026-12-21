@@ -148,7 +148,5 @@ impl WavRecording {
     }
 }
 
-#[cfg(all(test, windows))]
-mod performance_tests;
 #[cfg(test)]
 mod tests;

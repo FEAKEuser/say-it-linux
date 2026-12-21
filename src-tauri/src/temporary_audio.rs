@@ -16,16 +16,6 @@ fn temporary_path() -> PathBuf {
 
 fn options() -> OpenOptions {
     let mut options = OpenOptions::new();
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        use windows::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
-        // 所有读写都通过同一个受 Arc 管理的句柄；禁止其他进程重新打开原始音频。
-        options
-            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE.0)
-            .share_mode(0);
-    }
-    #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
@@ -39,12 +29,6 @@ impl TemporaryFile {
         let path =
             std::env::temp_dir().join(format!("say-it-audio-lab-{}.wav", uuid::Uuid::new_v4()));
         let mut options = options();
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            use windows::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
-            options.share_mode(FILE_SHARE_READ.0 | FILE_SHARE_DELETE.0);
-        }
         let file = options
             .read(true)
             .write(true)
@@ -74,11 +58,8 @@ impl TemporaryFile {
     }
 
     fn from_open_file(file: File, path: PathBuf) -> io::Result<Self> {
-        #[cfg(unix)]
         // 在写入任何音频前移除目录项；已打开的句柄仍可读写，进程退出时内核回收数据。
         std::fs::remove_file(&path)?;
-        #[cfg(all(windows, not(test)))]
-        let _ = path;
         Ok(Self {
             file,
             readable_path: None,
@@ -89,12 +70,6 @@ impl TemporaryFile {
 
     pub(crate) fn write_all_at(&self, mut bytes: &[u8], mut offset: u64) -> io::Result<()> {
         while !bytes.is_empty() {
-            #[cfg(windows)]
-            let result = {
-                use std::os::windows::fs::FileExt;
-                self.file.seek_write(bytes, offset)
-            };
-            #[cfg(unix)]
             let result = {
                 use std::os::unix::fs::FileExt;
                 self.file.write_at(bytes, offset)
@@ -114,12 +89,6 @@ impl TemporaryFile {
 
     pub(crate) fn read_exact_at(&self, mut bytes: &mut [u8], mut offset: u64) -> io::Result<()> {
         while !bytes.is_empty() {
-            #[cfg(windows)]
-            let result = {
-                use std::os::windows::fs::FileExt;
-                self.file.seek_read(bytes, offset)
-            };
-            #[cfg(unix)]
             let result = {
                 use std::os::unix::fs::FileExt;
                 self.file.read_at(bytes, offset)
@@ -138,7 +107,6 @@ impl TemporaryFile {
     }
 }
 
-#[cfg(unix)]
 impl Drop for TemporaryFile {
     fn drop(&mut self) {
         if let Some(path) = &self.readable_path {

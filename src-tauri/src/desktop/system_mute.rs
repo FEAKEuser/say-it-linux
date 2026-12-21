@@ -14,13 +14,7 @@ use std::sync::{Mutex, OnceLock};
 
 #[derive(Clone, Debug, PartialEq)]
 struct SavedMuteState {
-    #[cfg(windows)]
-    device_id: Option<String>,
-    #[cfg(target_os = "macos")]
-    mac: crate::macos_native::MacSavedMute,
     _linux: (),
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    _unsupported: (),
 }
 
 trait MuteBackend {
@@ -175,106 +169,7 @@ pub(crate) fn restore_system_mute_if_active() {
     }
 }
 
-#[cfg(windows)]
-mod platform {
-    use super::SavedMuteState;
-    use windows::core::PCWSTR;
-    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-    use windows::Win32::Media::Audio::{
-        eConsole, eRender, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
-    };
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
-        COINIT_MULTITHREADED,
-    };
 
-    struct ComScope(bool);
-
-    impl ComScope {
-        fn enter() -> Self {
-            Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() })
-        }
-    }
-
-    impl Drop for ComScope {
-        fn drop(&mut self) {
-            if self.0 {
-                unsafe { CoUninitialize() };
-            }
-        }
-    }
-
-    fn enumerator() -> Result<IMMDeviceEnumerator, String> {
-        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-            .map_err(|error| format!("初始化 WASAPI 设备枚举器失败：{error}"))
-    }
-
-    fn device_id(device: &IMMDevice) -> Option<String> {
-        unsafe {
-            let raw = device.GetId().ok()?;
-            let text = raw.to_string().ok();
-            CoTaskMemFree(Some(raw.0.cast()));
-            text
-        }
-    }
-
-    fn endpoint_volume(device: &IMMDevice) -> Result<IAudioEndpointVolume, String> {
-        unsafe { device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) }
-            .map_err(|error| format!("获取输出设备音量控制接口失败：{error}"))
-    }
-
-    pub(super) fn mute() -> Result<Option<SavedMuteState>, String> {
-        let _com = ComScope::enter();
-        let enumerator = enumerator()?;
-        let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
-            .map_err(|error| format!("获取默认播放设备失败：{error}"))?;
-        let volume = endpoint_volume(&device)?;
-        let already_muted = unsafe { volume.GetMute() }
-            .map_err(|error| format!("读取当前静音状态失败：{error}"))?
-            .as_bool();
-        if already_muted {
-            return Ok(None);
-        }
-        let saved_id = device_id(&device);
-        unsafe { volume.SetMute(true, std::ptr::null()) }
-            .map_err(|error| format!("设置系统静音失败：{error}"))?;
-        Ok(Some(SavedMuteState {
-            device_id: saved_id,
-        }))
-    }
-
-    pub(super) fn restore(saved: SavedMuteState) -> Result<(), String> {
-        let _com = ComScope::enter();
-        let enumerator = enumerator()?;
-        let device = saved
-            .device_id
-            .as_deref()
-            .and_then(|id| {
-                let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
-                unsafe { enumerator.GetDevice(PCWSTR(wide.as_ptr())).ok() }
-            })
-            .or_else(|| unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok() })
-            .ok_or_else(|| "未找到可恢复静音状态的播放设备".to_string())?;
-        let volume = endpoint_volume(&device)?;
-        unsafe { volume.SetMute(false, std::ptr::null()) }
-            .map_err(|error| format!("取消系统静音失败：{error}"))?;
-        Ok(())
-    }
-}
-
-#[cfg(target_os = "macos")]
-mod platform {
-    use super::SavedMuteState;
-
-    pub(super) fn mute() -> Result<Option<SavedMuteState>, String> {
-        crate::macos_native::acquire_system_mute()
-            .map(|saved| saved.map(|mac| SavedMuteState { mac }))
-    }
-
-    pub(super) fn restore(saved: SavedMuteState) -> Result<(), String> {
-        crate::macos_native::restore_system_mute(saved.mac)
-    }
-}
 
 mod platform {
     use super::SavedMuteState;
@@ -329,18 +224,6 @@ mod platform {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-mod platform {
-    use super::SavedMuteState;
-
-    pub(super) fn mute() -> Result<Option<SavedMuteState>, String> {
-        Ok(None)
-    }
-
-    pub(super) fn restore(_saved: SavedMuteState) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

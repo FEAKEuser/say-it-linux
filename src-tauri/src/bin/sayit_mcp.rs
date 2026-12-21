@@ -59,18 +59,6 @@ fn now_secs() -> u64 {
 }
 
 fn default_app_data_dir() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .map(|dir| dir.join("com.henjicc.sayit"))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .map(|dir| dir.join("Library").join("Application Support").join("com.henjicc.sayit"))
-    }
     {
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)

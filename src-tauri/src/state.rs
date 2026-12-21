@@ -4,8 +4,6 @@ use std::sync::atomic::AtomicU64;
 
 #[derive(Default)]
 pub(crate) struct RuntimeState {
-    #[cfg(windows)]
-    pub(crate) idle_reclaim: crate::application::idle_reclaim::IdleReclaim,
     pub(crate) snapshot_revision: AtomicU64,
     pub(crate) app_settings: Mutex<crate::application::settings::AppSettings>,
     pub(crate) providers: Mutex<ProviderSettings>,
@@ -470,18 +468,10 @@ pub(crate) struct MainWindowPlacement {
 }
 
 pub(crate) fn default_key_code() -> String {
-    #[cfg(target_os = "macos")]
-    {
-        "Fn".to_string()
-    }
     // Linux 桌面（KDE Wayland/KGlobalAccel）无法把纯 CapsLock 当全局快捷键，
     // 按下会直接切换大写锁定；默认用不与 fcitx5/Rime 冲突的组合键。
     {
         "Space".to_string()
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        "CapsLock".to_string()
     }
 }
 
@@ -898,19 +888,9 @@ mod dictation_settings_tests {
     #[test]
     fn default_dictation_shortcut_matches_platform() {
         let settings = DictationSettings::default();
-        #[cfg(target_os = "macos")]
-        {
-            assert_eq!(settings.key_code, "Fn");
-            assert!(!settings.ctrl && !settings.shift);
-        }
         {
             assert_eq!(settings.key_code, "Space");
             assert!(settings.ctrl && settings.shift);
-        }
-        #[cfg(windows)]
-        {
-            assert_eq!(settings.key_code, "CapsLock");
-            assert!(!settings.ctrl && !settings.shift);
         }
         assert!(!settings.alt && !settings.meta);
     }

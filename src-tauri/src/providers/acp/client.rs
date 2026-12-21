@@ -19,8 +19,6 @@ use super::protocol::{
     ParsedPermissionRequest,
 };
 
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const INIT_TIMEOUT: Duration = Duration::from_secs(30);
 const STDERR_HISTORY_LINES: usize = 20;
@@ -69,11 +67,6 @@ impl AcpConnection {
         if let Ok(joined) = std::env::join_paths(augmented_path_entries()) {
             cmd.env("PATH", joined);
         }
-        #[cfg(windows)]
-        {
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-        #[cfg(unix)]
         {
             // 独立进程组，便于销毁时一并清理 npx 等包装器派生的孙进程。
             cmd.process_group(0);
@@ -488,18 +481,6 @@ fn mark_closed(
 }
 
 fn kill_process_tree(pid: u32) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .status();
-    }
-    #[cfg(unix)]
     {
         let _ = std::process::Command::new("kill")
             .args(["-9", &format!("-{pid}")])

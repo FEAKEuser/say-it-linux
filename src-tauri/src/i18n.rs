@@ -157,29 +157,6 @@ pub(crate) fn resolve_locale(pref: LocalePreference, system: Locale) -> Locale {
 
 /// 读取操作系统首选界面语言。
 pub(crate) fn detect_system_locale() -> Locale {
-    #[cfg(windows)]
-    {
-        // Win32 LANG_CHINESE (primary language ID 0x04):
-        // sublang 0x01 (TW) / 0x03 (HK) / 0x05 (MO) / 0x1F (中性 zh-Hant, 0x7C04) 为繁体中文，
-        // 0x02 (CN) / 0x04 (SG) / 0x00 (中性 zh-Hans) 为简体中文。
-        let lang_id = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() };
-        const LANG_CHINESE: u16 = 0x04;
-        if (lang_id & 0x03FF) != LANG_CHINESE {
-            return Locale::En;
-        }
-        let sublang = (lang_id >> 10) & 0x3F;
-        match sublang {
-            0x01 | 0x03 | 0x05 | 0x1F => Locale::ZhHant,
-            _ => Locale::ZhHans,
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(tag) = crate::macos_native::system_preferred_language() {
-            return locale_from_language_tag(&tag);
-        }
-        detect_locale_from_env()
-    }
     {
         detect_locale_from_env()
     }

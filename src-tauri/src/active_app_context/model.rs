@@ -299,7 +299,7 @@ pub(crate) struct ContextBounds {
 }
 
 // OCR 数据结构上提到 `crate::ocr`（providers 与本模块共用）；这里保留原路径的再导出。
-#[cfg(any(windows, target_os = "macos", test))]
+#[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use crate::ocr::NormalizedRegion;
 pub(crate) use crate::ocr::OcrTextBlock;
@@ -521,23 +521,6 @@ impl CapturedActiveAppContext {
         }
     }
 
-    #[cfg(windows)]
-    pub(crate) fn has_text_content(&self) -> bool {
-        self.selected_text
-            .as_deref()
-            .is_some_and(|value| !value.is_empty())
-            || self
-                .focused_text
-                .as_deref()
-                .is_some_and(|value| !value.is_empty())
-            || self
-                .caret_context
-                .as_deref()
-                .is_some_and(|value| !value.is_empty())
-            || !self.visible_text.is_empty()
-            || !self.document_text.is_empty()
-            || !self.ocr_text.is_empty()
-    }
 
     /// 窗口元信息由本进程直接读取，不能让跨进程正文读取失败时一并丢失。
     /// 这也让智能整理至少能获知用户正在使用的应用和窗口场景。

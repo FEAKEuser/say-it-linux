@@ -17,8 +17,6 @@ pub(crate) mod dev_record;
 mod stream_reference;
 #[cfg(test)]
 mod stream_tests;
-#[cfg(all(test, windows))]
-mod performance_tests;
 
 pub(crate) mod offline;
 
@@ -906,25 +904,6 @@ mod offline_tests {
         assert!(output.out_peak_db.is_finite());
     }
 
-    /// 固定信号的全量输出取自优化前的 Windows x64 release 程序；
-    /// 同时覆盖降噪开关，防止减少复制时改变样本或处理顺序。
-    #[test]
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    fn output_matches_pre_optimization_reference() {
-        let input: Vec<f32> = (0..144_000)
-            .map(|index| ((index % 480) as f32 / 480.0 - 0.5) * 0.2)
-            .collect();
-        for (denoise, expected) in [(false, 0x39ec222cba68af75), (true, 0x85cb3c851ff27b5c)] {
-            let output = process_offline(&input, RATE_48K, &DspParams {
-                denoise_enabled: denoise,
-                ..Default::default()
-            });
-            let hash = output.processed.iter().fold(0xcbf29ce484222325_u64, |hash, value| {
-                (hash ^ u64::from(value.to_bits())).wrapping_mul(0x100000001b3)
-            });
-            assert_eq!(hash, expected, "降噪开关：{denoise}");
-        }
-    }
 }
 
 #[cfg(test)]

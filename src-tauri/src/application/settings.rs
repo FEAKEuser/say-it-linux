@@ -812,41 +812,7 @@ fn save_settings_then_commit(
 mod tests {
     use super::*;
 
-    #[cfg(windows)]
-    #[test]
-    fn dictation_update_migrates_submitted_system_ocr_before_persistence() {
-        let current = AppSettings::default();
-        let next = settings_with_domain_value(
-            current,
-            "dictation",
-            serde_json::json!({
-                "activeAppContextOcrModel": "system-ocr",
-                "activeAppContextOcrEngine": "system",
-                "smartProcessingEnabled": false
-            }),
-        )
-        .unwrap();
-        let saved = serde_json::to_value(&next).unwrap();
-        assert_eq!(saved["schemaVersion"], SETTINGS_SCHEMA_VERSION);
-        assert_eq!(
-            saved["dictationPrefs"]["activeAppContextOcrModel"],
-            crate::providers::PPOCR_MODEL_ID
-        );
-        assert_eq!(saved["dictationPrefs"]["activeAppContextOcrEngine"], "ppocr");
-        assert_eq!(saved["dictationPrefs"]["smartProcessingEnabled"], false);
-    }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn dictation_update_preserves_submitted_vision_selection() {
-        let prefs = serde_json::json!({
-            "activeAppContextOcrModel": "system-ocr",
-            "activeAppContextOcrEngine": "system"
-        });
-        let next = settings_with_domain_value(AppSettings::default(), "dictation", prefs.clone())
-            .unwrap();
-        assert_eq!(next.dictation_prefs, prefs);
-    }
 
     #[test]
     fn unrelated_domain_update_leaves_dictation_preferences_untouched() {

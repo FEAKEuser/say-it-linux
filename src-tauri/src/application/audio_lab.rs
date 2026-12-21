@@ -15,8 +15,6 @@ use crate::temporary_audio::TemporaryFile;
 
 const WAVE_POINTS: usize = 860;
 
-#[cfg(all(test, windows))]
-mod performance_tests;
 #[cfg(feature = "performance-acceptance")]
 mod acceptance;
 

@@ -479,26 +479,7 @@ pub fn groq_llm_profile() -> ProviderProfile {
     }
 }
 
-#[cfg(target_os = "macos")]
-pub fn system_ocr_display_name() -> &'static str {
-    "macOS 系统 OCR"
-}
 
-#[cfg(target_os = "macos")]
-pub fn system_ocr_profile() -> ProviderProfile {
-    ProviderProfile {
-        keep_loaded: false,
-        id: SYSTEM_OCR_PROVIDER_ID.into(),
-        kind: "builtin-macos-vision-ocr".into(),
-        display_name: system_ocr_display_name().into(),
-        auth_kind: "none".into(),
-        capabilities: vec!["ocr".into()],
-        enabled: true,
-        config: json!({}),
-        config_fields: vec![],
-        actions: vec![],
-    }
-}
 
 pub fn ppocr_profile() -> ProviderProfile {
     ProviderProfile {
@@ -876,18 +857,6 @@ pub(crate) fn deduplicate_profiles(settings: &mut ProviderSettings) {
 
 pub fn normalize_settings(mut settings: ProviderSettings) -> ProviderSettings {
     deduplicate_profiles(&mut settings);
-    #[cfg(windows)]
-    {
-        settings.profiles.retain(|profile| {
-            profile.id != SYSTEM_OCR_PROVIDER_ID && profile.kind != "builtin-windows-ocr"
-        });
-        if matches!(
-            settings.defaults.ocr.as_str(),
-            "system-ocr" | "system" | "builtin-windows-ocr"
-        ) {
-            settings.defaults.ocr = PPOCR_PROVIDER_ID.into();
-        }
-    }
     let migrate_legacy_llm_default = settings.defaults.llm.is_empty();
     for builtin in builtin_profiles() {
         match settings.profiles.iter_mut().find(|p| p.id == builtin.id) {
@@ -1107,26 +1076,6 @@ mod tests {
         assert_eq!(settings.defaults.ocr, PPOCR_PROVIDER_ID);
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn windows_legacy_system_provider_migrates_to_builtin_ppocr() {
-        let mut settings = ProviderSettings::default();
-        let mut old = ppocr_profile();
-        old.id = SYSTEM_OCR_PROVIDER_ID.into();
-        old.kind = "builtin-windows-ocr".into();
-        settings.profiles.push(old);
-        settings.defaults.ocr = SYSTEM_OCR_PROVIDER_ID.into();
-        let normalized = normalize_settings(settings);
-        assert_eq!(normalized.defaults.ocr, PPOCR_PROVIDER_ID);
-        assert!(!normalized
-            .profiles
-            .iter()
-            .any(|profile| profile.id == SYSTEM_OCR_PROVIDER_ID));
-        assert_eq!(
-            normalize_settings(normalized).defaults.ocr,
-            PPOCR_PROVIDER_ID
-        );
-    }
 
     #[test]
     fn current_settings_preserve_non_secret_config_and_defaults() {

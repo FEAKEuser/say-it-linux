@@ -50,10 +50,6 @@ pub(crate) fn play_native_cue(app: &tauri::AppHandle, kind: &str, which: &str) -
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-pub(crate) fn play_native_cue(_app: &tauri::AppHandle, _kind: &str, _which: &str) -> bool {
-    false
-}
 
 /// 播放原生提示音并在样本真正写入已就绪输出流后通过 oneshot 返回实际播放时长；
 /// 返回 `None` 表示当前平台或音色不支持原生播放，调用方应改由 WebView 播放。
@@ -68,14 +64,6 @@ pub(crate) fn play_native_cue_notifying(
     output::play(samples, rate, Some(tx)).then_some(rx)
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-pub(crate) fn play_native_cue_notifying(
-    _app: &tauri::AppHandle,
-    _kind: &str,
-    _which: &str,
-) -> Option<tokio::sync::oneshot::Receiver<Duration>> {
-    None
-}
 
 /// 提示音输出流的保持策略。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,16 +81,12 @@ pub(crate) fn configure_cue_output(enabled: bool, hold: CueHold) {
     output::configure(enabled, hold);
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-pub(crate) fn configure_cue_output(_enabled: bool, _hold: CueHold) {}
 
 /// 即将播放提示音前提前打开输出流，让提示音不必在播放瞬间等待设备冷开。
 pub(crate) fn warm_cue_output() {
     output::warm();
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-pub(crate) fn warm_cue_output() {}
 
 fn custom_cue_path(app: &tauri::AppHandle, which: &str) -> Option<PathBuf> {
     let state = app.state::<crate::state::RuntimeState>();
@@ -403,7 +387,7 @@ mod output {
     }
 }
 
-#[cfg(all(test, any(windows, target_os = "macos", target_os = "linux")))]
+#[cfg(test)]
 mod tests {
     /// 前端音色目录与后端原生播放用同一批文件；这里保证两边的 ID 不会漏改，且都能解析。
     #[test]

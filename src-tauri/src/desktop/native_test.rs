@@ -364,23 +364,6 @@ fn show_orb_menu(app: &tauri::AppHandle, scene: &str) -> Result<(), String> {
             monitor.scale_factor,
         )
     };
-    #[cfg(not(target_os = "linux"))]
-    let (work, scale) = {
-        let monitor = app
-            .primary_monitor()
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| "找不到主显示器".to_string())?;
-        let area = monitor.work_area();
-        (
-            sayit_overlay_core::geom::PxRect::new(
-                area.position.x,
-                area.position.y,
-                area.size.width as i32,
-                area.size.height as i32,
-            ),
-            monitor.scale_factor(),
-        )
-    };
     let size = (56.0 * scale).round() as i32;
     let orb = sayit_overlay_core::geom::PxRect::new(
         work.x + size,

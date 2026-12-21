@@ -1,41 +1,14 @@
 use crate::prelude::*;
 use crate::state::RuntimeState;
 
-#[cfg(windows)]
-use std::ffi::c_void;
 
-#[cfg(windows)]
-const HWND_TOPMOST_RAW: *mut c_void = -1isize as *mut c_void;
-#[cfg(windows)]
-const SWP_NOSIZE_RAW: u32 = 0x0001;
-#[cfg(windows)]
-const SWP_NOMOVE_RAW: u32 = 0x0002;
-#[cfg(windows)]
-const SWP_NOACTIVATE_RAW: u32 = 0x0010;
-#[cfg(windows)]
-const SWP_SHOWWINDOW_RAW: u32 = 0x0040;
 
-#[cfg(windows)]
-#[link(name = "user32")]
-extern "system" {
-    fn SetWindowPos(
-        hwnd: *mut c_void,
-        hwnd_insert_after: *mut c_void,
-        x: i32,
-        y: i32,
-        cx: i32,
-        cy: i32,
-        flags: u32,
-    ) -> i32;
-}
 
 const DICTATION_INDICATOR_LABEL: &str = "dictation-indicator";
 const DEFAULT_INDICATOR_WIDTH: f64 = 460.0;
 const DEFAULT_INDICATOR_HEIGHT: f64 = 188.0;
 // macOS 听写内容距窗口底边还有 24px 透明内边距；-12px 让可见内容最终
 // 保持在 Dock 或屏幕底边上方约 12px，而不是重复叠加两份间距。
-#[cfg(target_os = "macos")]
-pub(crate) const DICTATION_INDICATOR_OFFSET_Y: f64 = -12.0;
 pub(crate) const DICTATION_INDICATOR_OFFSET_Y: f64 = 36.0;
 
 fn fallback_indicator_position(
@@ -66,14 +39,6 @@ fn place_indicator_window(
 ) {
     let _ = window.set_size(tauri::LogicalSize::new(width, height));
 
-    #[cfg(target_os = "macos")]
-    if let Ok(ns_window) = window.ns_window() {
-        if crate::macos_native::place_indicator_window(ns_window, width, height, anchor, offset_y)
-            .is_ok()
-        {
-            return;
-        }
-    }
 
     let app = window.app_handle();
     let monitor = app
@@ -141,19 +106,9 @@ pub(crate) fn ensure_indicator_window(
     .transparent(true)
     .visible_on_all_workspaces(true)
     .theme(crate::desktop::floating_orb::current_window_theme(app));
-    #[cfg(windows)]
-    let builder = builder.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay);
     let window = builder
         .build()
         .map_err(|e| format!("创建指示器窗口失败: {e}"))?;
-    #[cfg(target_os = "macos")]
-    if let Err(error) = window
-        .ns_window()
-        .map_err(|error| format!("读取 macOS 指示器窗口失败：{error}"))
-        .and_then(|ns_window| crate::macos_native::configure_floating_orb_window(ns_window, true))
-    {
-        dlog!("[indicator] 配置 macOS 指示器浮层失败: {error}");
-    }
     if let Ok(mut created) = INDICATOR_CREATED_AT.lock() {
         *created = Some(Instant::now());
     }
@@ -174,28 +129,8 @@ pub(crate) fn ensure_indicator_window(
 
 pub(crate) fn raise_indicator_window(window: &tauri::WebviewWindow) {
     let _ = window.set_always_on_top(true);
-    #[cfg(target_os = "macos")]
-    if let Ok(ns_window) = window.ns_window() {
-        let _ = crate::macos_native::configure_floating_orb_window(ns_window, true);
-    }
     let _ = window.show();
     crate::desktop::apply_pending_ignore_cursor(window);
-    #[cfg(windows)]
-    {
-        if let Ok(hwnd) = window.hwnd() {
-            let _ = unsafe {
-                SetWindowPos(
-                    hwnd.0,
-                    HWND_TOPMOST_RAW,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE_RAW | SWP_NOSIZE_RAW | SWP_NOACTIVATE_RAW | SWP_SHOWWINDOW_RAW,
-                )
-            };
-        }
-    }
 }
 
 /// 听写和实时字幕共用同一个悬浮窗口。每次听写启动都必须显式清掉字幕配置，
@@ -358,8 +293,6 @@ pub(crate) fn set_indicator_state(app: tauri::AppHandle, state: String) -> Resul
                 if let Some(window) = app.get_webview_window(DICTATION_INDICATOR_LABEL) {
                     let _ = window.emit("dictation-indicator-state", json!({ "state": state }));
                     let _ = crate::desktop::set_ignore_cursor_events(&window, true);
-                    #[cfg(windows)]
-                    let _ = window.destroy();
                     window
                         .hide()
                         .map_err(|error| format!("隐藏指示器窗口失败: {error}"))?;
@@ -380,8 +313,6 @@ fn set_indicator_state_webview(app: &tauri::AppHandle, state: &str) -> Result<()
         if let Some(window) = app.get_webview_window(DICTATION_INDICATOR_LABEL) {
             let _ = window.emit("dictation-indicator-state", json!({ "state": state }));
             let _ = crate::desktop::set_ignore_cursor_events(&window, true);
-            #[cfg(windows)]
-            let _ = window.destroy();
             window
                 .hide()
                 .map_err(|error| format!("隐藏指示器窗口失败: {error}"))?;
@@ -584,12 +515,6 @@ pub(crate) fn get_indicator_monitor_metrics(
     app: tauri::AppHandle,
 ) -> Result<serde_json::Value, String> {
     let window = ensure_indicator_window(&app)?;
-    #[cfg(target_os = "macos")]
-    if let Ok(ns_window) = window.ns_window() {
-        if let Ok((width, height)) = crate::macos_native::indicator_visible_screen_size(ns_window) {
-            return Ok(json!({ "width": width, "height": height }));
-        }
-    }
     let scale = window.scale_factor().unwrap_or(1.0);
     if let Ok(Some(monitor)) = window.current_monitor() {
         let size = monitor.size();

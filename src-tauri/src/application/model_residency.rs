@@ -25,8 +25,6 @@ const RECOVERY_CONFIRM_DURATION: Duration = Duration::from_secs(15);
 /// 新自动加载模型后的短暂保护窗口，避免刚分配完显存瞬间抖动被误判。
 const LOAD_GRACE_PERIOD: Duration = Duration::from_secs(8);
 /// Windows DXGI 事件唤醒后的最小评估节流间隔，避免游戏加载资源时高频刷屏争锁。
-#[cfg(windows)]
-const WATCHER_MIN_EVAL_INTERVAL: Duration = Duration::from_secs(1);
 
 /// 预热时给系统和其他程序保留的安全显存/内存余量（MB）。
 const WARMUP_VRAM_RESERVE_MB: u64 = 1200;
@@ -92,8 +90,6 @@ pub(crate) struct ResourceSnapshot {
 impl ResourceSnapshot {
     pub(crate) fn capture() -> Self {
         let probe = crate::application::setup::probe_hardware();
-        #[cfg(target_os = "macos")]
-        let pressure_level = crate::macos_native::memory_pressure_level();
         let pressure_level = 0;
         Self {
             gpu_memory_mb: probe.summary.gpu_memory_mb,
@@ -838,12 +834,6 @@ fn ensure_watcher_started(app: AppHandle) {
     {
         return;
     }
-    #[cfg(windows)]
-    {
-        let _ = std::thread::Builder::new()
-            .name("sayit-vram-watcher".into())
-            .spawn(move || run_windows_watcher(app));
-    }
     {
         tauri::async_runtime::spawn(run_polling_watcher(app));
     }
@@ -972,75 +962,6 @@ fn apply_decision(
 
 /// Windows 后台监控：订阅 DXGI 显存预算变更内核事件，无事时 5 秒轻醒检查物理内存；
 /// 显存预算变化时立即唤醒并做 1 秒最小节流。
-#[cfg(windows)]
-fn run_windows_watcher(app: AppHandle) {
-    use windows::core::Interface;
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::Graphics::Dxgi::{
-        CreateDXGIFactory1, IDXGIAdapter3, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
-    };
-    use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
-
-    let mut dxgi_subscription: Option<(IDXGIAdapter3, u32, HANDLE)> = (|| {
-        let factory = unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }.ok()?;
-        let mut best: Option<(u64, IDXGIAdapter3)> = None;
-        for index in 0.. {
-            let Ok(adapter) = (unsafe { factory.EnumAdapters1(index) }) else {
-                break;
-            };
-            let Ok(desc) = (unsafe { adapter.GetDesc1() }) else {
-                continue;
-            };
-            let software = desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0;
-            let dedicated = desc.DedicatedVideoMemory as u64;
-            if software || dedicated == 0 {
-                continue;
-            }
-            if best.as_ref().is_none_or(|(prev, _)| dedicated > *prev) {
-                if let Ok(adapter3) = adapter.cast::<IDXGIAdapter3>() {
-                    best = Some((dedicated, adapter3));
-                }
-            }
-        }
-        let (_, adapter3) = best?;
-        let event = unsafe { CreateEventW(None, false, false, None) }.ok()?;
-        let cookie = unsafe { adapter3.RegisterVideoMemoryBudgetChangeNotificationEvent(event) }.ok()?;
-        Some((adapter3, cookie, event))
-    })();
-
-    let mut fast_recheck = false;
-    let mut last_eval = Instant::now() - WATCHER_MIN_EVAL_INTERVAL;
-    loop {
-        if runtime()
-            .controller
-            .lock()
-            .is_ok_and(|c| c.disabled_until_restart)
-        {
-            break;
-        }
-        let wait_ms = if fast_recheck { 1_500 } else { 5_000 };
-        if let Some((_, _, event)) = &dxgi_subscription {
-            unsafe {
-                WaitForSingleObject(*event, wait_ms);
-            }
-        } else {
-            std::thread::sleep(Duration::from_millis(u64::from(wait_ms)));
-        }
-        let elapsed = last_eval.elapsed();
-        if elapsed < WATCHER_MIN_EVAL_INTERVAL {
-            std::thread::sleep(WATCHER_MIN_EVAL_INTERVAL - elapsed);
-        }
-        last_eval = Instant::now();
-        fast_recheck = run_evaluation_tick(&app);
-    }
-
-    if let Some((adapter3, cookie, event)) = dxgi_subscription.take() {
-        unsafe {
-            adapter3.UnregisterVideoMemoryBudgetChangeNotification(cookie);
-            let _ = CloseHandle(event);
-        }
-    }
-}
 
 async fn run_polling_watcher(app: AppHandle) {
     let mut fast_recheck = false;

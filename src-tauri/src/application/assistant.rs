@@ -161,54 +161,6 @@ pub(crate) fn set_shortcuts(
     result
 }
 
-#[cfg(windows)]
-fn plan_windows_assistant_hotkeys(
-    settings: &AssistantShortcutSettings,
-) -> Result<Vec<crate::hotkey::AssistantHotkeyBinding>, String> {
-    let mut bindings = Vec::new();
-    for action in [
-        AssistantAction::TranslateSpeech,
-        AssistantAction::EditSelection,
-        AssistantAction::Ask,
-    ] {
-        let shortcut = settings.get(action);
-        let code = shortcut.key_code.trim();
-        if code.is_empty() {
-            continue;
-        }
-        if code == "Fn" {
-            return Err(
-                "Fn 单键快捷键仅受 macOS 支持；Windows 键盘通常不会把 Fn 作为独立按键交给应用"
-                    .into(),
-            );
-        }
-        let vk = crate::hotkey::code_to_vk(code)
-            .ok_or_else(|| format!("智能助手不支持按键 {code}"))?;
-        bindings.push(crate::hotkey::AssistantHotkeyBinding {
-            action,
-            vk,
-            mods: crate::state::hotkey_mods(
-                shortcut.ctrl,
-                shortcut.shift,
-                shortcut.alt,
-                shortcut.meta,
-                shortcut.caps_lock,
-            ),
-            press_hold_mode: shortcut.trigger_mode == crate::state::ShortcutTriggerMode::PressHold,
-        });
-    }
-    Ok(bindings)
-}
-
-#[cfg(windows)]
-fn set_shortcuts_inner(
-    _app: &AppHandle,
-    settings: &AssistantShortcutSettings,
-) -> Result<(), String> {
-    let bindings = plan_windows_assistant_hotkeys(settings)?;
-    crate::hotkey::set_assistant_hotkeys(&bindings)
-}
-
 fn set_shortcuts_inner(
     app: &AppHandle,
     settings: &AssistantShortcutSettings,
@@ -222,11 +174,6 @@ fn set_shortcuts_inner(
     // 否则前面已注册进 OS 的组合会变成幽灵热键，后续保存时会收到 AlreadyRegistered。
     let mut planned: Vec<(AssistantAction, String, crate::state::ShortcutTriggerMode)> =
         Vec::new();
-    #[cfg(target_os = "macos")]
-    let mut fn_bindings: Vec<(u8, AssistantAction, crate::state::ShortcutTriggerMode)> = Vec::new();
-    #[cfg(target_os = "macos")]
-    let mut tap_bindings: Vec<(u16, u8, AssistantAction, crate::state::ShortcutTriggerMode)> =
-        Vec::new();
     for action in [
         AssistantAction::TranslateSpeech,
         AssistantAction::EditSelection,
@@ -234,51 +181,10 @@ fn set_shortcuts_inner(
     ] {
         let binding = settings.get(action);
         if binding.key_code.trim() == "Fn" {
-            #[cfg(target_os = "macos")]
-            {
-                if binding.caps_lock {
-                    return Err("Caps Lock 组合修饰键目前仅支持 Windows".into());
-                }
-                let mods = crate::state::hotkey_mods(
-                    binding.ctrl,
-                    binding.shift,
-                    binding.alt,
-                    binding.meta,
-                    false,
-                );
-                if fn_bindings.iter().any(|(existing_mods, _, _)| *existing_mods == mods) {
-                    return Err("智能助手 Fn 快捷键重复".into());
-                }
-                fn_bindings.push((mods, action, binding.trigger_mode));
-                continue;
-            }
             return Err(
                 "Fn 单键快捷键仅受 macOS 支持；Windows 键盘通常不会把 Fn 作为独立按键交给应用"
                     .into(),
             );
-        }
-        #[cfg(target_os = "macos")]
-        if let Some(vk) = crate::hotkey::code_to_vk(binding.key_code.trim())
-            .filter(|vk| crate::hotkey::is_native_tap_vk(*vk))
-        {
-            if binding.caps_lock {
-                return Err("Caps Lock 组合修饰键目前仅支持 Windows".into());
-            }
-            let mods = crate::state::hotkey_mods(
-                binding.ctrl,
-                binding.shift,
-                binding.alt,
-                binding.meta,
-                false,
-            );
-            if tap_bindings
-                .iter()
-                .any(|(existing_vk, existing_mods, _, _)| *existing_vk == vk && *existing_mods == mods)
-            {
-                return Err("智能助手特殊按键快捷键重复".into());
-            }
-            tap_bindings.push((vk, mods, action, binding.trigger_mode));
-            continue;
         }
         let Some(shortcut) = accelerator(binding)? else {
             continue;
@@ -295,10 +201,6 @@ fn set_shortcuts_inner(
             &crate::hotkey::assistant_action_id(action),
         );
     }
-    #[cfg(target_os = "macos")]
-    crate::hotkey::set_assistant_fn_bindings(Vec::new())?;
-    #[cfg(target_os = "macos")]
-    crate::hotkey::set_assistant_tap_bindings(Vec::new())?;
 
     let mut guard = RegistrationGuard::new(app);
     for (action, shortcut, trigger_mode) in planned {
@@ -332,33 +234,12 @@ fn set_shortcuts_inner(
         .map_err(|error| format!("注册智能助手快捷键 {shortcut} 失败：{error}"))?;
         guard.push(action, shortcut);
     }
-    #[cfg(target_os = "macos")]
-    crate::hotkey::set_assistant_fn_bindings(fn_bindings)?;
-    #[cfg(target_os = "macos")]
-    if let Err(error) = crate::hotkey::set_assistant_tap_bindings(tap_bindings) {
-        let _ = crate::hotkey::set_assistant_fn_bindings(Vec::new());
-        return Err(error);
-    }
 
     let next = guard.commit();
     *registered = next;
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
-pub(crate) fn handle_native_fn_shortcut(
-    app: AppHandle,
-    action: AssistantAction,
-    trigger_mode: crate::state::ShortcutTriggerMode,
-    pressed: bool,
-) {
-    if pressed {
-        let target = crate::active_app_context::activation_target();
-        request_shortcut(app, action, target);
-    } else if trigger_mode == crate::state::ShortcutTriggerMode::PressHold {
-        request_shortcut_release(app);
-    }
-}
 
 pub(crate) fn request_shortcut(
     app: AppHandle,
@@ -1335,24 +1216,6 @@ async fn capture_selection_for_target(
         .source
         .map(|source| format!("{source:?}"))
         .unwrap_or_else(|| "unavailable".into());
-    #[cfg(target_os = "macos")]
-    if text.is_empty() && !secure && clipboard_fallback {
-        let pid = target.process_id;
-        // 模拟 Cmd+C 复制选区会排队等剪贴板还原并同步等待目标写入，放进阻塞池避免占住异步工作线程。
-        if let Ok(Ok(value)) =
-            tauri::async_runtime::spawn_blocking(move || crate::macos_native::copy_selection_text(pid))
-                .await
-        {
-            let (value, was_truncated) = crate::active_app_context::truncate_selection_text(&value);
-            truncated |= was_truncated;
-            text = if value.trim().is_empty() {
-                String::new()
-            } else {
-                value
-            };
-            method = "clipboardSelection".into();
-        }
-    }
     Ok((
         SelectionSnapshot {
             text,
@@ -1763,10 +1626,6 @@ async fn select_last_delivery(
     // 焦点不在输入框时，方向键会变成快退、翻页之类的操作。
     // Linux 无障碍能确认不可编辑时拒绝；不暴露无障碍信息的应用返回 None，仍放行并用下方选区核对兜底，
     // 以免「修改上一次听写」在 Electron/Qt 等应用上必然失败。
-    #[cfg(not(target_os = "linux"))]
-    if crate::active_app_context::focused_target_editability(target)? != Some(true) {
-        return Err(NO_SELECTION_ERROR.into());
-    }
     if crate::active_app_context::focused_target_editability(target)? == Some(false) {
         return Err(NO_SELECTION_ERROR.into());
     }
@@ -1787,15 +1646,6 @@ async fn select_last_delivery(
 /// 用户还按着快捷键的修饰键时，Windows 上模拟的方向键会和它叠加（Ctrl 变成按词移动，
 /// Alt+Shift 会切换输入法）。macOS 上模拟按键自带修饰键状态，不受影响。
 async fn wait_modifiers_released() -> Result<(), String> {
-    #[cfg(windows)]
-    for _ in 0..100 {
-        if !crate::hotkey::modifier_held() {
-            return Ok(());
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    #[cfg(windows)]
-    return Err("请松开快捷键后再试".into());
     Ok(())
 }
 
@@ -1807,36 +1657,6 @@ async fn move_caret(steps: usize, select: bool) -> Result<(), String> {
         })
         .await
         .map_err(|e| format!("按键任务失败：{e}"))?;
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        use enigo::{Direction, Enigo, Key, Keyboard, Settings};
-        tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-            let mut enigo = Enigo::new(&Settings {
-                windows_dw_extra_info: Some(crate::hotkey::INTERNAL_EXTRA_INFO),
-                ..Settings::default()
-            })
-            .map_err(|e| format!("初始化输入失败：{e}"))?;
-            if !select {
-                return enigo
-                    .key(Key::RightArrow, Direction::Click)
-                    .map_err(|e| format!("模拟按键失败：{e}"));
-            }
-            enigo
-                .key(Key::Shift, Direction::Press)
-                .map_err(|e| format!("模拟按键失败：{e}"))?;
-            let clicks = (0..steps).try_for_each(|_| {
-                enigo
-                    .key(Key::LeftArrow, Direction::Click)
-                    .map_err(|e| format!("模拟按键失败：{e}"))
-            });
-            let release = enigo
-                .key(Key::Shift, Direction::Release)
-                .map_err(|e| format!("释放按键失败：{e}"));
-            clicks.and(release)
-        })
-        .await
-        .map_err(|e| format!("按键任务失败：{e}"))?
     }
 }
 
@@ -5166,8 +4986,6 @@ fn ensure_answer_window(app: &AppHandle) -> Result<(), String> {
     .transparent(true)
     .theme(crate::desktop::floating_orb::current_window_theme(app))
     .visible(false);
-    #[cfg(windows)]
-    let builder = builder.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay);
     let window = builder
         .build()
         .map_err(|error| format!("创建智能助手回答窗失败：{error}"))?;
@@ -5619,39 +5437,6 @@ mod tests {
         }
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn windows_assistant_planner_accepts_full_hook_key_set_and_capslock_modifier() {
-        let settings = AssistantShortcutSettings {
-            translate_speech: AssistantShortcut {
-                key_code: "KeyT".into(),
-                caps_lock: true,
-                trigger_mode: crate::state::ShortcutTriggerMode::PressHold,
-                ..Default::default()
-            },
-            edit_selection: AssistantShortcut {
-                key_code: "AltRight".into(),
-                ..Default::default()
-            },
-            ask: AssistantShortcut {
-                key_code: "Numpad5".into(),
-                ctrl: true,
-                ..Default::default()
-            },
-        };
-        let planned = plan_windows_assistant_hotkeys(&settings).unwrap();
-        assert_eq!(planned.len(), 3);
-        assert_eq!(planned[0].mods, crate::hotkey::MOD_CAPSLOCK);
-        assert!(planned[0].press_hold_mode);
-        assert_eq!(planned[1].vk, crate::hotkey::code_to_vk("AltRight").unwrap());
-        assert_eq!(planned[2].vk, crate::hotkey::code_to_vk("Numpad5").unwrap());
-
-        let fn_settings = AssistantShortcutSettings {
-            ask: shortcut("Fn"),
-            ..Default::default()
-        };
-        assert!(plan_windows_assistant_hotkeys(&fn_settings).is_err());
-    }
 
     #[test]
     fn conversation_keeps_only_the_latest_ten_turns() {

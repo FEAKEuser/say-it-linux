@@ -88,16 +88,8 @@ pub(crate) fn native_subtitle_set_translation(text: String) {
 
 /// 字幕百分比字号、宽度与偏移的逻辑参考区；None 表示沿用主显示器测量。
 pub(crate) fn native_subtitle_reference_size() -> Option<(f64, f64)> {
-    #[cfg(target_os = "macos")]
-    {
-        sayit_overlay_macos::reference_size()
-    }
     {
         sayit_overlay_linux::reference_size()
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        None
     }
 }
 
@@ -123,5 +115,3 @@ fn run_subtitle_action(action: SubtitleAction) {
     }
 }
 
-#[cfg(all(test, windows))]
-pub(crate) use super::native_win::subtitle::snapshot_driver;

@@ -670,26 +670,6 @@ fn validate_reserved_shortcut(vk: u16, mods: u8, owner: &str) -> Result<(), Stri
             crate::i18n::Locale::ZhHans => format!("{owner}不能使用当前软件上下文调试快捷键 Ctrl+Shift+F8"),
         });
     }
-    #[cfg(windows)]
-    {
-        if vk == u16::from(b'L') && mods == hotkey::MOD_WIN {
-            return Err(match crate::i18n::current() {
-                crate::i18n::Locale::En => format!("{owner} cannot use the system lock shortcut Win+L"),
-                crate::i18n::Locale::ZhHant => format!("{owner}不能使用系統鎖定螢幕快捷鍵 Win+L，請改用其他組合"),
-                crate::i18n::Locale::ZhHans => format!("{owner}不能使用系统锁屏快捷键 Win+L，请更换其他组合"),
-            });
-        }
-        if vk == 0x2e
-            && (mods & (hotkey::MOD_CTRL | hotkey::MOD_ALT))
-                == (hotkey::MOD_CTRL | hotkey::MOD_ALT)
-        {
-            return Err(match crate::i18n::current() {
-                crate::i18n::Locale::En => format!("{owner} cannot use the system security shortcut Ctrl+Alt+Delete"),
-                crate::i18n::Locale::ZhHant => format!("{owner}不能使用系統安全性快捷鍵 Ctrl+Alt+Delete，請改用其他組合"),
-                crate::i18n::Locale::ZhHans => format!("{owner}不能使用系统安全快捷键 Ctrl+Alt+Delete，请更换其他组合"),
-            });
-        }
-    }
     if vk == 0x14 && (mods & hotkey::MOD_CAPSLOCK) != 0 {
         return Err(match crate::i18n::current() {
             crate::i18n::Locale::En => format!("{owner} cannot use Caps Lock as both modifier and main key"),
@@ -1272,66 +1252,8 @@ mod tests {
     #[test]
     fn reserved_os_shortcuts_and_double_capslock_are_rejected() {
         let state = RuntimeState::default();
-        #[cfg(windows)]
-        {
-            let win_l = DictationSettings {
-                key_code: "KeyL".into(),
-                meta: true,
-                ..Default::default()
-            };
-            assert!(validate_shortcut_settings(
-                &win_l,
-                &SubtitleShortcutSettings::default(),
-                &state,
-            )
-            .unwrap_err()
-            .contains("Win+L"));
 
-            let cad = DictationSettings {
-                key_code: "Delete".into(),
-                ctrl: true,
-                alt: true,
-                ..Default::default()
-            };
-            assert!(validate_shortcut_settings(
-                &cad,
-                &SubtitleShortcutSettings::default(),
-                &state,
-            )
-            .unwrap_err()
-            .contains("Ctrl+Alt+Delete"));
-        }
 
-        #[cfg(not(target_os = "linux"))]
-        {
-            let double_caps = DictationSettings {
-                key_code: "CapsLock".into(),
-                caps_lock: true,
-                ..Default::default()
-            };
-            assert!(validate_shortcut_settings(
-                &double_caps,
-                &SubtitleShortcutSettings::default(),
-                &state,
-            )
-            .unwrap_err()
-            .contains("Caps Lock"));
-        }
-
-        #[cfg(windows)]
-        {
-            let caps_t = DictationSettings {
-                key_code: "KeyT".into(),
-                caps_lock: true,
-                ..Default::default()
-            };
-            assert!(validate_shortcut_settings(
-                &caps_t,
-                &SubtitleShortcutSettings::default(),
-                &state,
-            )
-            .is_ok());
-        }
     }
 
     #[test]
@@ -1453,66 +1375,5 @@ mod tests {
             .expect("assistant shortcut");
         assert_eq!(item.trigger_mode, ShortcutTriggerMode::PressHold);
         assert!(item.trigger_mode_editable);
-    }
-
-    /// 鼠标侧键只有 Windows 低级钩子与 macOS 原生事件 tap 能捕获；Linux KGlobalAccel 无鼠标键接口。
-    #[cfg(not(target_os = "linux"))]
-    #[test]
-    fn extra_dictation_shortcuts_support_mouse_side_buttons_and_detect_conflicts() {
-        let state = RuntimeState::default();
-        let dictation = DictationSettings {
-            key_code: "CapsLock".into(),
-            press_hold_mode: false,
-            extra_shortcuts: vec![
-                ExtraDictationShortcut {
-                    id: "extra-1".into(),
-                    key_code: "MouseX1".into(),
-                    trigger_mode: ShortcutTriggerMode::PressHold,
-                    ..Default::default()
-                },
-                ExtraDictationShortcut {
-                    id: "extra-2".into(),
-                    key_code: "MouseX2".into(),
-                    trigger_mode: ShortcutTriggerMode::Toggle,
-                    ..Default::default()
-                },
-            ],
-            ..Default::default()
-        };
-        assert!(validate_shortcut_settings(
-            &dictation,
-            &SubtitleShortcutSettings::default(),
-            &state,
-        )
-        .is_ok());
-
-        let items = collect_shortcut_bindings(&dictation, &SubtitleShortcutSettings::default());
-        assert!(items.iter().any(|item| {
-            item.target
-                == ShortcutTarget::DictationExtra {
-                    shortcut_id: "extra-1".into(),
-                }
-                && item.key_code == "MouseX1"
-                && item.trigger_mode == ShortcutTriggerMode::PressHold
-        }));
-
-        // 与主快捷键相同按键和触发方式时必须报冲突
-        let conflicted = DictationSettings {
-            key_code: "CapsLock".into(),
-            press_hold_mode: false,
-            extra_shortcuts: vec![ExtraDictationShortcut {
-                id: "dup".into(),
-                key_code: "CapsLock".into(),
-                trigger_mode: ShortcutTriggerMode::Toggle,
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        assert!(validate_shortcut_settings(
-            &conflicted,
-            &SubtitleShortcutSettings::default(),
-            &state,
-        )
-        .is_err());
     }
 }

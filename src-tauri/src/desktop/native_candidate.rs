@@ -114,46 +114,6 @@ fn input_rect_to_px(rect: InputRect) -> PxRect {
     PxRect::new(rect.left, rect.top, w, h)
 }
 
-#[cfg(windows)]
-fn monitor_work_and_dpi_for_caret(caret: PxRect) -> (PxRect, Option<u32>) {
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-    };
-    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-
-    let pt = POINT {
-        x: caret.x,
-        y: caret.bottom(),
-    };
-    unsafe {
-        let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        let work = if GetMonitorInfoW(hmon, &mut info).as_bool() {
-            PxRect::new(
-                info.rcWork.left,
-                info.rcWork.top,
-                info.rcWork.right - info.rcWork.left,
-                info.rcWork.bottom - info.rcWork.top,
-            )
-        } else {
-            PxRect::new(0, 0, 1920, 1040)
-        };
-        let mut dpi_x: u32 = 0;
-        let mut dpi_y: u32 = 0;
-        let dpi = if GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y).is_ok()
-            && dpi_x >= 96
-        {
-            Some(dpi_x)
-        } else {
-            None
-        };
-        (work, dpi)
-    }
-}
 
 fn monitor_work_and_dpi_for_caret(_caret: PxRect) -> (PxRect, Option<u32>) {
     (PxRect::new(0, 0, 1920, 1040), Some(96))

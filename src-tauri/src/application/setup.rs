@@ -51,62 +51,6 @@ fn microphone_check() -> SetupCheckResult {
                 Locale::ZhHant => format!("偵測到 {count} 個輸入裝置"),
                 Locale::ZhHans => format!("检测到 {count} 个输入设备"),
             };
-            #[cfg(target_os = "macos")]
-            {
-                use crate::macos_native::MicrophoneAuthorization;
-                // 没有授权时设备照样列得出来，录到的却全是静音。
-                return match crate::macos_native::microphone_authorization() {
-                    MicrophoneAuthorization::Allowed => check("microphone", "ready", title, ready, None),
-                    // 用户此时无事可做，第一次用麦克风时系统会询问，不算待处理。
-                    MicrophoneAuthorization::Undetermined => check(
-                        "microphone",
-                        "ready",
-                        title,
-                        match current() {
-                            Locale::En => format!("{ready}; macOS will ask for permission on first use"),
-                            Locale::ZhHant => format!("{ready}，首次使用時系統會詢問是否允許"),
-                            Locale::ZhHans => format!("{ready}，第一次使用时系统会询问是否允许"),
-                        },
-                        None,
-                    ),
-                    MicrophoneAuthorization::Denied => check(
-                        "microphone",
-                        "blocked",
-                        title,
-                        tr3(
-                            "麦克风权限已被拒绝，需要在系统设置里允许",
-                            "麥克風權限已被拒絕，需要在系統設定中允許",
-                            "Microphone access was denied; allow it in System Settings",
-                        ),
-                        Some("privacy:microphone"),
-                    ),
-                    MicrophoneAuthorization::Restricted => check(
-                        "microphone",
-                        "blocked",
-                        title,
-                        tr3(
-                            "麦克风被这台电脑的管理策略禁用",
-                            "麥克風受到這台電腦的管理原則限制",
-                            "Microphone access is restricted by device policy",
-                        ),
-                        None,
-                    ),
-                };
-            }
-            #[cfg(windows)]
-            if crate::desktop::microphone_privacy_denied() {
-                return check(
-                    "microphone",
-                    "blocked",
-                    title,
-                    tr3(
-                        "麦克风访问已在系统隐私设置里关闭，需要打开",
-                        "麥克風存取已在系統隱私權設定中關閉，請重新開啟",
-                        "Microphone access is turned off in Windows Privacy Settings",
-                    ),
-                    Some("privacy:microphone"),
-                );
-            }
             check("microphone", "ready", title, ready, None)
         }
         Ok(_) => check(
@@ -122,57 +66,6 @@ fn microphone_check() -> SetupCheckResult {
 
 fn permission_check(app: &AppHandle) -> SetupCheckResult {
     use crate::i18n::tr3;
-    #[cfg(target_os = "macos")]
-    {
-        let permissions = crate::macos_native::context_ocr_permissions(false);
-        let ready = permissions.accessibility;
-        // 启动时没有权限的话 Caps Lock / Fn 与鼠标手势监听没起来；用户授权后回到软件即补上，不必重启。
-        if ready {
-            if let Err(error) = crate::hotkey::refresh_keyboard_tap() {
-                eprintln!("[hotkey] 授权后启动键盘监听失败：{error}");
-            }
-            crate::desktop::mouse_gesture::refresh_after_permission_change(app);
-        }
-        let message = if permissions.accessibility {
-            tr3("文字输入权限已授予", "文字輸入權限已授與", "Accessibility permission granted").to_string()
-        } else if crate::macos_native::running_from_translocated_or_volume() {
-            tr3(
-                "当前从安装包或临时目录运行，请先将「说吧!」拖入「应用程序」文件夹后打开再授权",
-                "目前從安裝檔或暫存目錄執行，請先將「說吧!」拖入「應用程式」資料夾後開啟再授權",
-                "Running from a disk image or temporary folder; move SayIt to Applications before granting Accessibility",
-            )
-            .to_string()
-        } else {
-            tr3(
-                "需要辅助功能权限，才能把识别文字输入其他软件",
-                "需要輔助使用權限，才能將辨識文字輸入到其他應用程式",
-                "Accessibility permission is required to type dictated text into other apps",
-            )
-            .to_string()
-        };
-        return check(
-            "permissions",
-            if ready { "ready" } else { "blocked" },
-            tr3("文字输入权限", "文字輸入權限", "Text Input Permission"),
-            message,
-            (!ready).then_some("permissions"),
-        );
-    }
-    #[cfg(windows)]
-    {
-        let _ = app;
-        check(
-            "permissions",
-            "ready",
-            tr3("系统权限", "系統權限", "System Permissions"),
-            tr3(
-                "Windows 基础语音输入无需额外辅助功能授权",
-                "Windows 基礎語音輸入無需額外輔助使用授權",
-                "Basic dictation on Windows requires no extra accessibility permission",
-            ),
-            None,
-        )
-    }
     {
         let _ = app;
         check(
@@ -187,87 +80,11 @@ fn permission_check(app: &AppHandle) -> SetupCheckResult {
             None,
         )
     }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        let _ = app;
-        check(
-            "permissions",
-            "warning",
-            tr3("系统权限", "系統權限", "System Permissions"),
-            tr3("当前平台未纳入本阶段支持范围", "目前平台尚未納入支援範圍", "Current platform is not yet supported"),
-            None,
-        )
-    }
 }
 
 /// macOS 上用截图读取当前软件上下文，需要屏幕录制权限。
-#[cfg(target_os = "macos")]
-fn screen_recording_check(_state: &RuntimeState) -> Option<SetupCheckResult> {
-    use crate::i18n::tr3;
-    let title = tr3("屏幕录制权限", "螢幕錄製權限", "Screen Recording Permission");
-    Some(if crate::macos_native::context_ocr_permissions(false).screen_recording {
-        check(
-            "screenRecording",
-            "ready",
-            title,
-            tr3(
-                "截图读取软件上下文所需的权限已授予",
-                "螢幕截圖讀取應用程式脈絡所需的權限已授與",
-                "Screen recording permission for app context is granted",
-            ),
-            None,
-        )
-    } else {
-        check(
-            "screenRecording",
-            "blocked",
-            title,
-            tr3(
-                "截图读取软件上下文需要屏幕录制权限，允许后要重启说吧!才生效",
-                "螢幕截圖讀取應用程式脈絡需要螢幕錄製權限，允許後需重新啟動說吧!才會生效",
-                "Screen recording permission is required for screen context; restart SayIt after granting",
-            ),
-            Some("privacy:screen-recording"),
-        )
-    })
-}
 
 /// 已授予输入监控时始终返回就绪并补齐键盘监听；未授予时仅在绑定了 Caps Lock 时标为阻断。
-#[cfg(target_os = "macos")]
-fn input_monitoring_check() -> Option<SetupCheckResult> {
-    use crate::i18n::tr3;
-    let title = tr3("输入监控权限", "輸入監控權限", "Input Monitoring Permission");
-    if crate::macos_native::input_monitoring_granted() {
-        if let Err(error) = crate::hotkey::refresh_keyboard_tap() {
-            eprintln!("[hotkey] 输入监控授权后刷新键盘监听失败：{error}");
-        }
-        return Some(check(
-            "inputMonitoring",
-            "ready",
-            title,
-            tr3(
-                "Caps Lock 快捷键所需的权限已授予",
-                "Caps Lock 快捷鍵所需的權限已授與",
-                "Input monitoring permission for Caps Lock hotkey is granted",
-            ),
-            None,
-        ));
-    }
-    if !crate::hotkey::has_caps_lock_binding() {
-        return None;
-    }
-    Some(check(
-        "inputMonitoring",
-        "blocked",
-        title,
-        tr3(
-            "没有输入监控权限时 Caps Lock 快捷键无法使用",
-            "沒有輸入監控權限時無法使用 Caps Lock 快捷鍵",
-            "Caps Lock hotkey requires Input Monitoring permission",
-        ),
-        Some("privacy:input-monitoring"),
-    ))
-}
 
 fn provider_check(state: &RuntimeState) -> SetupCheckResult {
     let (configured, incomplete) = state
@@ -380,10 +197,6 @@ fn collect(app: &AppHandle, state: &RuntimeState) -> Vec<SetupCheckResult> {
     // Windows 基础听写没有需要用户处理的授权步骤，不在首次引导里展示一条
     // “已通过”的技术性权限检查。macOS 和尚未正式支持的平台仍保留检查。
     checks.push(permission_check(app));
-    #[cfg(windows)]
-    let _ = app;
-    #[cfg(target_os = "macos")]
-    checks.extend(screen_recording_check(state).into_iter().chain(input_monitoring_check()));
     checks.push(provider_check(state));
     checks.push(shortcut_check(state));
     checks
@@ -453,12 +266,6 @@ pub(crate) fn run_setup_check(
     let result = match id.as_str() {
         "microphone" => Ok(microphone_check()),
         "permissions" => Ok(permission_check(&app)),
-        #[cfg(target_os = "macos")]
-        "screenRecording" => screen_recording_check(&state)
-            .ok_or_else(|| "当前平台无需屏幕录制权限检查".to_string()),
-        #[cfg(target_os = "macos")]
-        "inputMonitoring" => input_monitoring_check()
-            .ok_or_else(|| "当前平台无需输入监控权限检查".to_string()),
         "provider" => Ok(provider_check(&state)),
         "shortcut" => Ok(shortcut_check(&state)),
         _ => Err(format!("未知体检项目：{id}")),
@@ -472,20 +279,6 @@ pub(crate) fn request_setup_permissions(
     app: AppHandle,
     state: State<'_, RuntimeState>,
 ) -> Result<SetupCheckResult, String> {
-    #[cfg(target_os = "macos")]
-    {
-        if crate::macos_native::prepare_accessibility_permission(false).is_err() {
-            // 先清理失效旧 TCC 记录并触发系统辅助功能注册，再打开辅助功能列表页并在旁侧显示可拖拽小窗。
-            if let Err(error) = crate::commands::common::open_privacy_settings_inner(
-                &app,
-                "accessibility",
-            ) {
-                eprintln!("[setup] 打开辅助功能系统设置失败：{error}");
-            }
-        } else {
-            crate::macos_native::hide_permission_drag_helper();
-        }
-    }
     let result = permission_check(&app);
     persist_result(&app, &state, &result)?;
     Ok(result)
@@ -517,91 +310,8 @@ pub(crate) struct HardwareProbe {
 }
 
 /// 显卡的本地显存现在还剩多少：系统给本进程的预算减去所有程序已占用的部分。
-#[cfg(windows)]
-fn free_video_memory_mb(adapter: &windows::Win32::Graphics::Dxgi::IDXGIAdapter1) -> Option<u64> {
-    use windows::core::Interface;
-    use windows::Win32::Graphics::Dxgi::{
-        IDXGIAdapter3, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
-    };
 
-    let adapter = adapter.cast::<IDXGIAdapter3>().ok()?;
-    let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-    unsafe { adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info) }.ok()?;
-    Some(info.Budget.saturating_sub(info.CurrentUsage) / (1024 * 1024))
-}
 
-#[cfg(windows)]
-fn hardware_probe() -> HardwareProbe {
-    use windows::Win32::Graphics::Dxgi::{
-        CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
-    };
-    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-
-    let mut summary = HardwareSummary::default();
-    let mut gpu_available_mb = None;
-    let mut memory_available_mb = None;
-    let mut memory = MEMORYSTATUSEX {
-        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-        ..Default::default()
-    };
-    if unsafe { GlobalMemoryStatusEx(&mut memory) }.is_ok() {
-        summary.memory_mb = memory.ullTotalPhys / (1024 * 1024);
-        let avail = memory.ullAvailPhys / (1024 * 1024);
-        summary.memory_available_mb = avail;
-        memory_available_mb = Some(avail);
-    }
-    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
-        return HardwareProbe {
-            summary,
-            gpu_available_mb,
-            memory_available_mb,
-        };
-    };
-    let adapters = (0..).map_while(|index| unsafe { factory.EnumAdapters1(index) }.ok());
-    for (adapter, description) in adapters
-        .filter_map(|adapter| unsafe { adapter.GetDesc1() }.ok().map(|description| (adapter, description)))
-    {
-        let dedicated_mb = description.DedicatedVideoMemory as u64 / (1024 * 1024);
-        let software = description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0;
-        if software || dedicated_mb <= summary.gpu_memory_mb {
-            continue;
-        }
-        let name = String::from_utf16_lossy(&description.Description);
-        summary.gpu_name = Some(name.trim_end_matches(char::from(0)).trim().to_string());
-        summary.gpu_memory_mb = dedicated_mb;
-        gpu_available_mb = free_video_memory_mb(&adapter);
-        summary.gpu_available_mb = gpu_available_mb.unwrap_or(0);
-    }
-    HardwareProbe {
-        summary,
-        gpu_available_mb,
-        memory_available_mb,
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn hardware_probe() -> HardwareProbe {
-    let hardware = crate::macos_native::hardware();
-    let gpu_avail = hardware
-        .gpu_working_set_bytes
-        .min(hardware.available_memory_bytes)
-        / (1024 * 1024);
-    let mem_avail = hardware.available_memory_bytes / (1024 * 1024);
-    let summary = HardwareSummary {
-        gpu_name: hardware.gpu_name,
-        gpu_memory_mb: hardware.gpu_working_set_bytes / (1024 * 1024),
-        // 统一内存里显卡与处理器抢同一份内存，显卡现在能用的受空闲内存限制。
-        gpu_available_mb: gpu_avail,
-        memory_mb: hardware.memory_bytes / (1024 * 1024),
-        memory_available_mb: mem_avail,
-        unified_memory: hardware.unified_memory,
-    };
-    HardwareProbe {
-        gpu_available_mb: (hardware.gpu_working_set_bytes > 0).then_some(gpu_avail),
-        memory_available_mb: (hardware.memory_bytes > 0).then_some(mem_avail),
-        summary,
-    }
-}
 
 fn hardware_probe() -> HardwareProbe {
     fn memory_kb(key: &str) -> Option<u64> {
@@ -723,10 +433,6 @@ fn hardware_probe() -> HardwareProbe {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn hardware_probe() -> HardwareProbe {
-    HardwareProbe::default()
-}
 
 pub(crate) fn probe_hardware() -> HardwareProbe {
     hardware_probe()

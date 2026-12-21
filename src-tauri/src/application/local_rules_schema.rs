@@ -355,7 +355,6 @@ pub fn write_filter_config_atomically(
     let write_res = (|| -> Result<(), String> {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
-        #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
@@ -380,7 +379,6 @@ pub fn write_filter_config_atomically(
         return Err(err);
     }
 
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
@@ -389,33 +387,6 @@ pub fn write_filter_config_atomically(
 }
 
 fn replace_file_atomically(source: &Path, destination: &Path) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        use windows::core::PCWSTR;
-        use windows::Win32::Storage::FileSystem::{
-            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
-        };
-        let src_wide: Vec<u16> = source
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let dst_wide: Vec<u16> = destination
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        unsafe {
-            MoveFileExW(
-                PCWSTR(src_wide.as_ptr()),
-                PCWSTR(dst_wide.as_ptr()),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-            )
-        }
-        .map_err(|e| format!("原子保存字幕过滤配置失败：{e}"))?;
-        Ok(())
-    }
     {
         std::fs::rename(source, destination)
             .map_err(|e| format!("原子保存字幕过滤配置失败：{e}"))?;

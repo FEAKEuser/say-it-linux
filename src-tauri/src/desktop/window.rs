@@ -35,8 +35,6 @@ pub(crate) fn apply_pending_ignore_cursor(window: &tauri::WebviewWindow) {
             let _ = window.set_ignore_cursor_events(ignore);
         }
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = window;
 }
 
 const MAIN_WINDOW_LABEL: &str = "main";
@@ -248,10 +246,6 @@ pub(crate) fn register_initial_main_window(
 
 /// 托盘、单实例和其他显式打开路径共用的幂等入口。
 pub(crate) fn ensure_main_window(app: &tauri::AppHandle) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    if let Err(error) = app.set_dock_visibility(true) {
-        dlog!("[window] 恢复 macOS Dock 图标失败: {error}");
-    }
     let existing = app.get_webview_window(MAIN_WINDOW_LABEL);
     let action = {
         let state = app.state::<RuntimeState>();
@@ -291,8 +285,6 @@ pub(crate) fn ensure_main_window(app: &tauri::AppHandle) -> Result<(), String> {
                     .title(crate::i18n::app_brand())
                     .theme(crate::desktop::floating_orb::current_window_theme(app))
                     .visible(false);
-                #[cfg(windows)]
-                let builder = builder.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay);
                 builder
                     .build()
                     .map_err(|error| format!("创建主窗口失败: {error}"))
@@ -376,10 +368,6 @@ pub(crate) fn destroy_main_window(app: &tauri::AppHandle) -> Result<(), String> 
     match window.destroy() {
         Ok(()) => {
             // 主窗口关掉后只留菜单栏图标；`ensure_main_window` 重新打开时恢复 Dock 图标。
-            #[cfg(target_os = "macos")]
-            if let Err(error) = app.set_dock_visibility(false) {
-                dlog!("[window] 隐藏 macOS Dock 图标失败: {error}");
-            }
             let reopen_requested = app
                 .state::<RuntimeState>()
                 .main_window_lifecycle

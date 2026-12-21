@@ -93,57 +93,7 @@ pub fn augmented_path_entries() -> Vec<PathBuf> {
         .map(|raw| std::env::split_paths(&raw).collect())
         .unwrap_or_default();
 
-    #[cfg(target_os = "macos")]
-    {
-        for extra in [
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-            "/Applications/Antigravity.app/Contents/Resources/app/bin",
-        ] {
-            dirs.push(PathBuf::from(extra));
-        }
-        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            dirs.push(home.join(".local/bin"));
-            dirs.push(home.join(".npm-global/bin"));
-            dirs.push(home.join(".volta/bin"));
-            dirs.push(home.join(".antigravity/antigravity/bin"));
-            dirs.push(home.join(".antigravity/bin"));
-            dirs.push(home.join(".bun/bin"));
-            dirs.push(home.join(".cargo/bin"));
-            dirs.push(home.join("Library/pnpm"));
-            dirs.push(home.join(".asdf/shims"));
-            dirs.push(home.join(".local/share/mise/shims"));
-            dirs.push(home.join(".local/share/fnm/aliases/default/bin"));
-            dirs.push(home.join("Library/Application Support/fnm/aliases/default/bin"));
-            let nvm = home.join(".nvm/versions/node");
-            if let Ok(entries) = std::fs::read_dir(nvm) {
-                let mut versions: Vec<PathBuf> = entries
-                    .flatten()
-                    .map(|entry| entry.path().join("bin"))
-                    .collect();
-                versions.sort();
-                versions.reverse();
-                dirs.extend(versions);
-            }
-        }
-    }
 
-    #[cfg(windows)]
-    {
-        if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
-            dirs.push(appdata.join("npm"));
-        }
-        if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-            dirs.push(local.join("Programs").join("Antigravity").join("bin"));
-            dirs.push(local.join("Programs").join("nodejs"));
-            dirs.push(local.join("Volta").join("bin"));
-        }
-        if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
-            dirs.push(profile.join(".local").join("bin"));
-            dirs.push(profile.join(".antigravity").join("bin"));
-        }
-        dirs.push(PathBuf::from(r"C:\Program Files\nodejs"));
-    }
 
     let mut unique = Vec::with_capacity(dirs.len());
     for dir in dirs {
@@ -164,32 +114,10 @@ pub fn resolve_executable(name: &str) -> Option<PathBuf> {
         if direct.is_file() {
             return Some(direct.to_path_buf());
         }
-        #[cfg(windows)]
-        {
-            if direct.extension().is_none() {
-                for ext in ["exe", "cmd", "bat"] {
-                    let candidate = direct.with_extension(ext);
-                    if candidate.is_file() {
-                        return Some(candidate);
-                    }
-                }
-            }
-        }
         return None;
     }
 
     let dirs = augmented_path_entries();
-    #[cfg(windows)]
-    let candidates: Vec<String> = if Path::new(trimmed).extension().is_some() {
-        vec![trimmed.to_string()]
-    } else {
-        vec![
-            format!("{trimmed}.exe"),
-            format!("{trimmed}.cmd"),
-            format!("{trimmed}.bat"),
-            trimmed.to_string(),
-        ]
-    };
     let candidates: Vec<String> = vec![trimmed.to_string()];
 
     for dir in dirs {
@@ -561,62 +489,7 @@ pub fn launch_acp_login(profile: &ProviderProfile) -> Result<String, String> {
         }
     };
 
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-        let cmd_k_arg = build_windows_cmd_k_arg(&bin, &args)?;
-        let mut command = std::process::Command::new("cmd.exe");
-        command
-            .creation_flags(CREATE_NEW_CONSOLE)
-            .raw_arg("/K")
-            .raw_arg(&cmd_k_arg);
-        if let Ok(joined) = std::env::join_paths(augmented_path_entries()) {
-            command.env("PATH", joined);
-        }
-        command
-            .spawn()
-            .map_err(|error| format!("打开终端登录窗口失败：{error}"))?;
-        Ok(crate::i18n::tr3(
-            "已打开终端窗口，完成登录后返回点击「检测连接」",
-            "已開啟終端機視窗，完成登入後返回點擊「偵測連線」",
-            "Terminal opened. Finish signing in, then return and click Check Connection.",
-        )
-        .into())
-    }
 
-    #[cfg(target_os = "macos")]
-    {
-        let joined_path = std::env::join_paths(augmented_path_entries())
-            .ok()
-            .and_then(|raw| raw.into_string().ok());
-        let full_cmd = build_posix_login_command(joined_path.as_deref(), &bin, &args)?;
-        std::process::Command::new("osascript")
-            .args([
-                "-e",
-                "on run argv",
-                "-e",
-                "tell application \"Terminal\"",
-                "-e",
-                "activate",
-                "-e",
-                "do script (item 1 of argv)",
-                "-e",
-                "end tell",
-                "-e",
-                "end run",
-                "--",
-                &full_cmd,
-            ])
-            .spawn()
-            .map_err(|error| format!("打开终端登录窗口失败：{error}"))?;
-        Ok(crate::i18n::tr3(
-            "已打开 Terminal，完成登录后返回点击「检测连接」",
-            "已開啟 Terminal，完成登入後返回點擊「偵測連線」",
-            "Terminal opened. Finish signing in, then return and click Check Connection.",
-        )
-        .into())
-    }
 
     {
         let joined_path = std::env::join_paths(augmented_path_entries())
@@ -664,11 +537,6 @@ pub fn launch_acp_login(profile: &ProviderProfile) -> Result<String, String> {
         Err(format!("请在终端运行 `{fallback}` 完成登录"))
     }
 
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        let fallback = build_posix_login_command(None, &bin, &args)?;
-        Err(format!("请在终端运行 `{fallback}` 完成登录"))
-    }
 }
 
 #[cfg(test)]
@@ -744,17 +612,4 @@ mod tests {
         assert!(build_posix_login_command(None, "agy\rcmd", &[]).is_err());
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn macos_augmented_path_includes_antigravity_and_common_tool_dirs() {
-        let entries = augmented_path_entries();
-        assert!(entries
-            .iter()
-            .any(|p| p == Path::new("/Applications/Antigravity.app/Contents/Resources/app/bin")));
-        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            assert!(entries.contains(&home.join(".antigravity/antigravity/bin")));
-            assert!(entries.contains(&home.join(".local/bin")));
-            assert!(entries.contains(&home.join(".bun/bin")));
-        }
-    }
 }

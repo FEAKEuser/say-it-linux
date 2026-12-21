@@ -38,8 +38,6 @@ fn ensure_context_debug_window(app: &tauri::AppHandle) -> Result<tauri::WebviewW
     .visible(false)
     .shadow(true)
     .theme(crate::desktop::floating_orb::current_window_theme(app));
-    #[cfg(windows)]
-    let builder = builder.scroll_bar_style(tauri::webview::ScrollBarStyle::FluentOverlay);
     let window = builder
         .build()
         .map_err(|error| format!("创建上下文调试窗口失败：{error}"))?;
@@ -48,18 +46,6 @@ fn ensure_context_debug_window(app: &tauri::AppHandle) -> Result<tauri::WebviewW
 }
 
 fn open_active_app_context_debug_inner(app: tauri::AppHandle) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        let method = crate::active_app_context::ActiveAppContextExtractionMethod::default();
-        match method {
-            crate::active_app_context::ActiveAppContextExtractionMethod::NativeText => {
-                crate::macos_native::prepare_accessibility_permission(true)?
-            }
-            crate::active_app_context::ActiveAppContextExtractionMethod::Ocr => {
-                crate::macos_native::prepare_context_ocr_permissions(true)?
-            }
-        }
-    }
 
     let window = ensure_context_debug_window(&app)?;
     crate::active_app_context::reset_debug_capture();
@@ -83,17 +69,6 @@ fn open_active_app_context_debug_inner(app: tauri::AppHandle) -> Result<(), Stri
 #[tauri::command]
 pub(crate) async fn open_active_app_context_debug(app: tauri::AppHandle) -> Result<(), String> {
     crate::application::diagnostics::require_developer_mode()?;
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        let _ = app;
-        return Err("当前系统暂不支持当前软件上下文调试".into());
-    }
-    #[cfg(windows)]
-    {
-        tauri::async_runtime::spawn_blocking(move || open_active_app_context_debug_inner(app))
-            .await
-            .map_err(|error| format!("打开上下文调试窗口任务失败：{error}"))?
-    }
     {
         open_active_app_context_debug_inner(app)
     }

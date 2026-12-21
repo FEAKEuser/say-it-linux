@@ -260,9 +260,6 @@ const PLUGIN_OCR_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
 pub enum OcrProvider {
-    /// macOS Vision；Windows 使用内置 PP-OCR。
-    #[cfg(target_os = "macos")]
-    System,
     PpOcr,
     Plugin {
         spec: PluginRuntimeSpec,
@@ -279,15 +276,9 @@ impl OcrProvider {
         Self::PpOcr
     }
 
-    /// 选了「系统 OCR」：macOS 用 Vision；Windows 系统 OCR 由内置 PP-OCR 取代。
+    /// 选了「系统 OCR」：Linux 统一使用内置 PP-OCR。
     pub fn system() -> Self {
-        #[cfg(target_os = "macos")]
-        {
-            Self::System
-        }
-        {
-            Self::PpOcr
-        }
+        Self::PpOcr
     }
 
     /// 通用 OCR 接口：输入 PNG 字节与用途标识（如 "activeAppContext"），
@@ -298,13 +289,6 @@ impl OcrProvider {
         purpose: &str,
     ) -> Result<Vec<OcrTextBlock>, String> {
         match self {
-            #[cfg(target_os = "macos")]
-            Self::System => {
-                let png = image_png.to_vec();
-                tokio::task::spawn_blocking(move || system_ocr_recognize(&png))
-                    .await
-                    .map_err(|error| format!("系统 OCR 工作线程失败：{error}"))?
-            }
             Self::Plugin { spec, profile } => {
                 let value = plugin_runtime::invoke(
                     spec,
@@ -333,18 +317,11 @@ impl OcrProvider {
 
     pub fn description(&self) -> String {
         match self {
-            #[cfg(target_os = "macos")]
-            Self::System => super::system_ocr_display_name().into(),
             Self::PpOcr => "内置 PP-OCRv6 Tiny".into(),
             Self::Plugin { profile, .. } => profile.display_name.clone(),
             Self::Unavailable { selection, .. } => format!("不可用 OCR 模型 {selection}"),
         }
     }
-}
-
-#[cfg(target_os = "macos")]
-fn system_ocr_recognize(png: &[u8]) -> Result<Vec<OcrTextBlock>, String> {
-    crate::ocr::macos::recognize_png(png)
 }
 
 /// v5 插件 `recognizeImage` 返回约定：`{ blocks: [{ text, region: { x, y, width, height }, confidence? }] }`，

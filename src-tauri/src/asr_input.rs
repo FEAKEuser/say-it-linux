@@ -408,7 +408,7 @@ impl AsrStreamReceiver {
     pub(crate) fn cancellation_flag(&self) -> Arc<CancellationFlag> {
         self.cancellation.flag.clone()
     }
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(test)]
     pub(crate) fn cancellation(&self) -> Arc<AsrCancellation> {
         self.cancellation.clone()
     }
@@ -622,12 +622,8 @@ impl RawAudioReceiver {
 }
 #[cfg(test)]
 mod paced_tests;
-#[cfg(all(test, windows))]
-mod performance_tests;
 #[cfg(test)]
 mod raw_tests;
-#[cfg(all(test, windows))]
-mod spool_performance_tests;
 #[cfg(test)]
 mod spool_tests;
 #[cfg(test)]

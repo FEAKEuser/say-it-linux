@@ -55,5 +55,3 @@ impl Deadline {
 
 #[cfg(test)]
 mod tests;
-#[cfg(all(test, windows))]
-mod performance_tests;

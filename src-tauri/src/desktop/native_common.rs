@@ -4,14 +4,21 @@
 
 use sayit_overlay_core::spec::OverlaySpec;
 
-const PLATFORM_DEFAULT: bool = cfg!(any(windows, target_os = "macos"));
-
 /// SAYIT_NATIVE_<NAME>："0" 关闭，其它已设置值开启，未设置取平台默认。
+/// Linux 只有在 Wayland + layer-shell 可用时才默认启用原生宿主，否则回退 WebView。
 pub(crate) fn native_window_enabled(var: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    let platform_default = {
+        native_overlay_start();
+        // Wayland + layer-shell 可用时全部原生窗口默认启用；其余环境回退 WebView。
+        sayit_overlay_linux::supported()
+    };
+    #[cfg(not(target_os = "linux"))]
+    let platform_default = cfg!(any(windows, target_os = "macos"));
     let value = std::env::var_os(var);
     parse_switch(
         value.as_ref().map(|value| value.to_str().unwrap_or("")),
-        PLATFORM_DEFAULT,
+        platform_default,
     )
 }
 
@@ -25,7 +32,9 @@ pub(crate) fn post<S: OverlaySpec>(command: S::Command) {
     super::native_win::host::post::<S>(command);
     #[cfg(target_os = "macos")]
     sayit_overlay_macos::post::<S>(command);
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    sayit_overlay_linux::post::<S>(command);
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     let _ = command;
 }
 
@@ -35,7 +44,9 @@ pub(crate) fn post_if_started<S: OverlaySpec>(command: S::Command) {
     super::native_win::host::post_if_started::<S>(command);
     #[cfg(target_os = "macos")]
     sayit_overlay_macos::post_if_started::<S>(command);
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    sayit_overlay_linux::post_if_started::<S>(command);
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     let _ = command;
 }
 
@@ -48,7 +59,11 @@ pub(crate) fn started<S: OverlaySpec>() -> bool {
     {
         sayit_overlay_macos::started::<S>()
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        sayit_overlay_linux::started::<S>()
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         false
     }
@@ -58,6 +73,18 @@ pub(crate) fn started<S: OverlaySpec>() -> bool {
 pub(crate) fn native_overlay_start() {
     #[cfg(target_os = "macos")]
     sayit_overlay_macos::start();
+    #[cfg(target_os = "linux")]
+    {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            sayit_overlay_linux::set_cursor_provider(|| {
+                let (x, y) = crate::linux_native::kwin::cursor_position()?;
+                sayit_overlay_linux::logical_to_desktop(x, y)
+            });
+            sayit_overlay_linux::set_work_area_provider(|| crate::linux_native::kwin::work_area());
+        });
+        sayit_overlay_linux::start();
+    }
 }
 
 /// 供 `OverlaySpec::dispatch` 使用。macOS 的动作出自主线程或渲染线程，转到异步运行时执行；
@@ -75,7 +102,9 @@ pub(crate) fn native_overlay_set_look(look: sayit_overlay_core::look::Look) {
     super::native_win::host::set_look(look);
     #[cfg(target_os = "macos")]
     sayit_overlay_macos::set_look(look);
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    sayit_overlay_linux::set_look(look);
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     let _ = look;
 }
 

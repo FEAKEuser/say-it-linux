@@ -68,6 +68,7 @@ pub(crate) fn is_native_tap_vk(vk: u16) -> bool {
     is_mouse_button_vk(vk) || is_media_key_vk(vk)
 }
 
+#[cfg(not(target_os = "linux"))]
 pub(crate) const INTERNAL_EXTRA_INFO: usize = 0x5341_5949_544B;
 #[cfg(target_os = "macos")]
 const CONTEXT_DEBUG_SHORTCUT: &str = "Control+Shift+F8";

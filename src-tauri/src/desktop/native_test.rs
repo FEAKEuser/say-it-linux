@@ -349,18 +349,40 @@ fn show_orb_menu(app: &tauri::AppHandle, scene: &str) -> Result<(), String> {
         "error" => Some("请先结束当前悬浮球语音输入".to_string()),
         _ => return Err(format!("未知的设置面板状态：{scene}")),
     };
-    let monitor = app
-        .primary_monitor()
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "找不到主显示器".to_string())?;
-    let area = monitor.work_area();
-    let work = sayit_overlay_core::geom::PxRect::new(
-        area.position.x,
-        area.position.y,
-        area.size.width as i32,
-        area.size.height as i32,
-    );
-    let size = (56.0 * monitor.scale_factor()).round() as i32;
+    #[cfg(target_os = "linux")]
+    let (work, scale) = {
+        let monitors = sayit_overlay_linux::desktop_monitors();
+        let monitor = monitors
+            .first()
+            .ok_or_else(|| "找不到主显示器".to_string())?;
+        (
+            sayit_overlay_core::geom::PxRect::new(
+                monitor.work_x,
+                monitor.work_y,
+                monitor.work_width as i32,
+                monitor.work_height as i32,
+            ),
+            monitor.scale_factor,
+        )
+    };
+    #[cfg(not(target_os = "linux"))]
+    let (work, scale) = {
+        let monitor = app
+            .primary_monitor()
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "找不到主显示器".to_string())?;
+        let area = monitor.work_area();
+        (
+            sayit_overlay_core::geom::PxRect::new(
+                area.position.x,
+                area.position.y,
+                area.size.width as i32,
+                area.size.height as i32,
+            ),
+            monitor.scale_factor(),
+        )
+    };
+    let size = (56.0 * scale).round() as i32;
     let orb = sayit_overlay_core::geom::PxRect::new(
         work.x + size,
         work.y + work.height / 2 - size / 2,

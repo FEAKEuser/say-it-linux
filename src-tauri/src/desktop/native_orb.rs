@@ -172,7 +172,11 @@ fn cursor_px() -> Option<(i32, i32)> {
     {
         sayit_overlay_macos::cursor_px()
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        sayit_overlay_linux::cursor_px()
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         None
     }

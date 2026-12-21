@@ -17,7 +17,7 @@ pub(crate) use crate::providers::{
 pub(crate) use crate::{debug_log_enabled, dlog, hotkey};
 pub(crate) use base64::{engine::general_purpose::STANDARD, Engine as _};
 pub(crate) use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) use enigo::{Direction, Enigo, Key, Keyboard, Settings as EnigoSettings};
 pub(crate) use serde::{Deserialize, Serialize};
 pub(crate) use serde_json::{json, Value};

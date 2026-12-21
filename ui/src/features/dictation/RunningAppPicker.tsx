@@ -6,11 +6,11 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Select } from "@/components/ui/Input";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/cn";
-import { isMacOS, isWindows } from "@/lib/platform";
+import { isLinux, isMacOS, isWindows } from "@/lib/platform";
 import { CMD, cmd } from "@/lib/tauri";
 import type { RunningApp } from "@/store/useDictPrefs";
 
-const supportsApplicationBrowse = isWindows || isMacOS;
+const supportsApplicationBrowse = isWindows || isMacOS || isLinux;
 
 function processKey(processName: string) {
   return processName.trim().toLowerCase();
@@ -112,12 +112,15 @@ export function RunningAppPicker({
     setPicking(true);
     setMessage("");
     try {
+      const filters = isMacOS
+        ? [{ name: t("dictation.runningApp.filterMac"), extensions: ["app"] }]
+        : isLinux
+          ? undefined
+          : [{ name: t("dictation.runningApp.filterWin"), extensions: ["exe"] }];
       const selected = await open({
         multiple: false,
         directory: false,
-        filters: isMacOS
-          ? [{ name: t("dictation.runningApp.filterMac"), extensions: ["app"] }]
-          : [{ name: t("dictation.runningApp.filterWin"), extensions: ["exe"] }],
+        ...(filters ? { filters } : {}),
       });
       if (typeof selected !== "string") return;
       const identity = await cmd<RunningApp>(CMD.resolveApplicationIdentity, { path: selected });
@@ -145,7 +148,13 @@ export function RunningAppPicker({
           <>
             {supportsApplicationBrowse && (
               <IconButton
-                label={isMacOS ? t("dictation.runningApp.browseMac") : t("dictation.runningApp.browseWin")}
+                label={
+                  isMacOS
+                    ? t("dictation.runningApp.browseMac")
+                    : isLinux
+                      ? t("dictation.runningApp.browseLinux")
+                      : t("dictation.runningApp.browseWin")
+                }
                 variant="ghost"
                 disabled={disabled || picking}
                 onClick={() => void browseApplication()}

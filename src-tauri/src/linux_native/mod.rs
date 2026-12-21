@@ -1,6 +1,7 @@
 //! Linux 原生平台能力：KDE Wayland（KWin 脚本 / KGlobalAccel / fake input / ScreenShot2）与 X11 兜底。
 #![cfg(target_os = "linux")]
 
+pub(crate) mod a11y;
 pub(crate) mod clipboard;
 pub(crate) mod hotkey;
 pub(crate) mod input;
@@ -8,10 +9,12 @@ pub(crate) mod kwin;
 pub(crate) mod portal;
 pub(crate) mod portal_hotkey;
 pub(crate) mod portal_input;
+pub(crate) mod screenshot;
 pub(crate) mod wlr;
 
 /// 应用启动时调用：在 KDE Wayland 会话中挂上 KWin 状态桥接服务与脚本。
 pub(crate) fn start() {
+    a11y::start();
     if let Err(error) = kwin::start() {
         eprintln!("[kwin] 启动 KWin 桥接失败: {error}");
     }

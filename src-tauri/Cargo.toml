@@ -149,6 +149,7 @@ sayit-overlay-macos = { path = "crates/overlay-macos" }
 transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
 # X11 后端用纯 Rust 的 x11rb，不依赖系统的 libxdo；Wayland 输入走 linux_native 模块的原生协议。
 enigo = { version = "0.3", default-features = false, features = ["x11rb"] }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }

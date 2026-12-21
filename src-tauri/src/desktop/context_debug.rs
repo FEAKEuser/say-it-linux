@@ -1,12 +1,12 @@
 use crate::prelude::*;
 
 pub(crate) const CONTEXT_DEBUG_WINDOW_LABEL: &str = "active-app-context-debug";
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 const DEBUG_WINDOW_WIDTH: f64 = 720.0;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 const DEBUG_WINDOW_HEIGHT: f64 = 700.0;
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn place_window(window: &tauri::WebviewWindow) {
     let Ok(Some(monitor)) = window.current_monitor() else {
         return;
@@ -21,7 +21,7 @@ fn place_window(window: &tauri::WebviewWindow) {
     let _ = window.set_position(tauri::PhysicalPosition::new(x.max(position.x), y));
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn ensure_context_debug_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(CONTEXT_DEBUG_WINDOW_LABEL) {
         return Ok(window);
@@ -51,7 +51,7 @@ fn ensure_context_debug_window(app: &tauri::AppHandle) -> Result<tauri::WebviewW
     Ok(window)
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn open_active_app_context_debug_inner(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -88,7 +88,7 @@ fn open_active_app_context_debug_inner(app: tauri::AppHandle) -> Result<(), Stri
 #[tauri::command]
 pub(crate) async fn open_active_app_context_debug(app: tauri::AppHandle) -> Result<(), String> {
     crate::application::diagnostics::require_developer_mode()?;
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = app;
         return Err("当前系统暂不支持当前软件上下文调试".into());
@@ -99,7 +99,7 @@ pub(crate) async fn open_active_app_context_debug(app: tauri::AppHandle) -> Resu
             .await
             .map_err(|error| format!("打开上下文调试窗口任务失败：{error}"))?
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         open_active_app_context_debug_inner(app)
     }

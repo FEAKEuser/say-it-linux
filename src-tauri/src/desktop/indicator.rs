@@ -161,7 +161,7 @@ pub(crate) fn ensure_indicator_window(
     crate::desktop::floating_orb::sync_system_glass_window(&window);
 
     // 点击穿透：空闲时整块透明、不拦截鼠标。
-    let _ = window.set_ignore_cursor_events(true);
+    let _ = crate::desktop::set_ignore_cursor_events(&window, true);
 
     place_indicator_window(
         &window,
@@ -181,6 +181,7 @@ pub(crate) fn raise_indicator_window(window: &tauri::WebviewWindow) {
         let _ = crate::macos_native::configure_floating_orb_window(ns_window, true);
     }
     let _ = window.show();
+    crate::desktop::apply_pending_ignore_cursor(window);
     #[cfg(windows)]
     {
         if let Ok(hwnd) = window.hwnd() {
@@ -236,7 +237,7 @@ pub(crate) fn prepare_dictation_indicator(app: &tauri::AppHandle) -> Result<(), 
 fn hide_webview_indicator_if_present(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window(DICTATION_INDICATOR_LABEL) {
         let _ = window.emit("dictation-indicator-state", json!({ "state": "hidden" }));
-        let _ = window.set_ignore_cursor_events(true);
+        let _ = crate::desktop::set_ignore_cursor_events(&window, true);
         let _ = window.hide();
     }
 }
@@ -358,7 +359,7 @@ pub(crate) fn set_indicator_state(app: tauri::AppHandle, state: String) -> Resul
                 crate::desktop::native_indicator_hide();
                 if let Some(window) = app.get_webview_window(DICTATION_INDICATOR_LABEL) {
                     let _ = window.emit("dictation-indicator-state", json!({ "state": state }));
-                    let _ = window.set_ignore_cursor_events(true);
+                    let _ = crate::desktop::set_ignore_cursor_events(&window, true);
                     #[cfg(windows)]
                     let _ = window.destroy();
                     #[cfg(not(windows))]
@@ -381,7 +382,7 @@ fn set_indicator_state_webview(app: &tauri::AppHandle, state: &str) -> Result<()
     if state == "hidden" {
         if let Some(window) = app.get_webview_window(DICTATION_INDICATOR_LABEL) {
             let _ = window.emit("dictation-indicator-state", json!({ "state": state }));
-            let _ = window.set_ignore_cursor_events(true);
+            let _ = crate::desktop::set_ignore_cursor_events(&window, true);
             #[cfg(windows)]
             let _ = window.destroy();
             #[cfg(not(windows))]
@@ -397,7 +398,7 @@ fn set_indicator_state_webview(app: &tauri::AppHandle, state: &str) -> Result<()
         "subtitle" => SUBTITLE_CLICK_THROUGH.load(std::sync::atomic::Ordering::Relaxed),
         _ => true,
     };
-    let _ = window.set_ignore_cursor_events(ignore_cursor);
+    let _ = crate::desktop::set_ignore_cursor_events(&window, ignore_cursor);
     raise_indicator_window(&window);
     let _ = window.emit("dictation-indicator-state", json!({ "state": state }));
     Ok(())
@@ -453,7 +454,7 @@ pub(crate) fn show_dictation_indicator_error(
         "dictation-indicator-waveform",
         json!({ "active": false, "level": 0, "peaks": [] }),
     );
-    let _ = window.set_ignore_cursor_events(false);
+    let _ = crate::desktop::set_ignore_cursor_events(&window, false);
     raise_indicator_window(&window);
     let _ = window.emit(
         "dictation-indicator-error",
@@ -533,7 +534,7 @@ pub(crate) fn show_dictation_indicator_clipboard_fallback(
         "dictation-indicator-waveform",
         json!({ "active": false, "level": 0, "peaks": [] }),
     );
-    let _ = window.set_ignore_cursor_events(true);
+    let _ = crate::desktop::set_ignore_cursor_events(&window, true);
     raise_indicator_window(&window);
     let _ = window.emit("dictation-indicator-state", json!({ "state": "fallback" }));
     hotkey::set_dictation_active(false);

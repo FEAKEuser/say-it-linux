@@ -12,41 +12,74 @@ pub(crate) fn apply<R: Runtime>(builder: TrayIconBuilder<R>) -> tauri::Result<Tr
         .icon_as_template(true))
 }
 
-/// Windows 托盘没有模板图，按任务栏深浅选白色或黑色版本。
-#[cfg(windows)]
+/// Windows/Linux 托盘没有模板图，按任务栏或系统主题深浅选白色或黑色版本。
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn apply<R: Runtime>(builder: TrayIconBuilder<R>) -> tauri::Result<TrayIconBuilder<R>> {
-    let light = taskbar_is_light();
+    let light = tray_is_light();
     SHOWN_LIGHT.store(light, std::sync::atomic::Ordering::Relaxed);
-    Ok(builder.icon(windows_icon(light)?))
+    Ok(builder.icon(tray_icon_for_theme(light)?))
 }
 
 /// 当前托盘显示的是不是浅色任务栏版本。
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 static SHOWN_LIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// 用户切换了任务栏深浅后，指针移到托盘图标上时换成对应版本。
-#[cfg(windows)]
+/// 用户切换了任务栏/系统深浅色后，指针移到托盘图标上时换成对应版本。
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn refresh<R: Runtime>(tray: &TrayIcon<R>) {
-    let light = taskbar_is_light();
+    let light = tray_is_light();
     if SHOWN_LIGHT.swap(light, std::sync::atomic::Ordering::Relaxed) == light {
         return;
     }
-    if let Err(error) = windows_icon(light).and_then(|icon| tray.set_icon(Some(icon))) {
+    if let Err(error) = tray_icon_for_theme(light).and_then(|icon| tray.set_icon(Some(icon))) {
         eprintln!("[tray] 切换托盘图标失败: {error}");
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) fn refresh<R: Runtime>(_tray: &TrayIcon<R>) {}
 
-#[cfg(windows)]
-fn windows_icon(light_taskbar: bool) -> tauri::Result<Image<'static>> {
+#[cfg(any(windows, target_os = "linux"))]
+fn tray_icon_for_theme(light_taskbar: bool) -> tauri::Result<Image<'static>> {
     let bytes: &[u8] = if light_taskbar {
         include_bytes!("../../icons/tray/windows-light.png")
     } else {
         include_bytes!("../../icons/tray/windows-dark.png")
     };
     Image::from_bytes(bytes)
+}
+
+#[cfg(windows)]
+fn tray_is_light() -> bool {
+    taskbar_is_light()
+}
+
+/// Linux 托盘按桌面主题深浅选图标；读不到 xdg-desktop-portal 时按深色处理。
+#[cfg(target_os = "linux")]
+fn tray_is_light() -> bool {
+    let Ok(conn) = zbus::blocking::Connection::session() else {
+        return false;
+    };
+    let Ok(reply) = conn.call_method(
+        Some("org.freedesktop.portal.Desktop"),
+        "/org/freedesktop/portal/desktop",
+        Some("org.freedesktop.portal.Settings"),
+        "Read",
+        &("org.freedesktop.appearance", "color-scheme"),
+    ) else {
+        return false;
+    };
+    let Ok(outer) = reply
+        .body()
+        .deserialize::<zbus::zvariant::OwnedValue>()
+    else {
+        return false;
+    };
+    let mut value: &zbus::zvariant::Value<'_> = &outer;
+    while let zbus::zvariant::Value::Value(inner) = value {
+        value = inner.as_ref();
+    }
+    matches!(value, zbus::zvariant::Value::U32(2))
 }
 
 /// 任务栏深浅由 `SystemUsesLightTheme` 决定（与应用的 `AppsUseLightTheme` 分开设置）；读不到按深色处理，
@@ -59,7 +92,7 @@ fn taskbar_is_light() -> bool {
         .is_ok_and(|value| value != 0)
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub(crate) fn apply<R: Runtime>(builder: TrayIconBuilder<R>) -> tauri::Result<TrayIconBuilder<R>> {
     Ok(builder)
 }

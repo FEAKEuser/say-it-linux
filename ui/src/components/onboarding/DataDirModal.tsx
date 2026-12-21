@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { CUSTOM_DATA_SUBDIR, resolveDataDirPreview } from "@/features/onboarding/setup";
 import { useT } from "@/i18n";
-import { isMacOS } from "@/lib/platform";
+import { isLinux, isMacOS } from "@/lib/platform";
 import { CMD, cmd, type DataRootStatus } from "@/lib/tauri";
 
 /**
@@ -99,7 +99,7 @@ export function DataDirModal({
       <div className="space-y-4">
         <p className="text-xs leading-relaxed text-[var(--color-fg-muted)]">
           {t("onboarding.dataDir.hintBeforeRoot")}
-          <span className="font-mono text-[var(--color-fg)]">{isMacOS ? "/Volumes/SSD" : "D:\\"}</span>
+          <span className="font-mono text-[var(--color-fg)]">{isMacOS ? "/Volumes/SSD" : isLinux ? "/home" : "D:\\"}</span>
           {t("onboarding.dataDir.hintBeforeSubdir")}
           <span className="font-mono font-medium text-[var(--color-fg)]">{CUSTOM_DATA_SUBDIR}</span>
           {t("onboarding.dataDir.hintAfterSubdir")}
@@ -136,7 +136,7 @@ export function DataDirModal({
               setDraft(event.target.value);
               setError("");
             }}
-            placeholder={isMacOS ? "/Users/username/Documents" : "D:\\"}
+            placeholder={isMacOS ? "/Users/username/Documents" : isLinux ? "/home/username/Documents" : "D:\\"}
             className="font-mono text-xs"
             spellCheck={false}
           />

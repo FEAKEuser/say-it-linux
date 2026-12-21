@@ -1236,7 +1236,207 @@ mod platform {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+mod platform {
+    use super::*;
+    use std::sync::Mutex;
+    use std::thread::JoinHandle;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xinput::{self, ConnectionExt as _};
+    use x11rb::protocol::xproto::ConnectionExt as _;
+    use x11rb::protocol::Event;
+
+    type Callback = fn(f64, f64, bool, bool, bool, u8, bool);
+    static CALLBACK: OnceLock<Callback> = OnceLock::new();
+    static STOP: AtomicBool = AtomicBool::new(false);
+    static HANDLE: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+    static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+    fn is_wayland_session() -> bool {
+        std::env::var_os("WAYLAND_DISPLAY").is_some()
+            || matches!(std::env::var("XDG_SESSION_TYPE").as_deref(), Ok("wayland"))
+    }
+
+    fn button_bit(button: u32) -> u32 {
+        match button {
+            1..=5 | 8 | 9 => 1 << (button - 1),
+            _ => 0,
+        }
+    }
+
+    fn position(conn: &impl Connection, root: u32) -> Option<(f64, f64)> {
+        let pointer = conn.query_pointer(root).ok()?.reply().ok()?;
+        Some((f64::from(pointer.root_x), f64::from(pointer.root_y)))
+    }
+
+    fn run_listener(conn: x11rb::rust_connection::RustConnection, root: u32, callback: Callback) {
+        let mut buttons = 0u32;
+        let mut last_motion = Instant::now() - Duration::from_secs(1);
+        let mut recent_buttons: std::collections::VecDeque<(u32, u32, bool)> =
+            std::collections::VecDeque::new();
+        while !STOP.load(Ordering::Acquire) {
+            let mut buttons_changed = Vec::new();
+            let mut saw_motion = false;
+            let mut failed = None;
+            for _ in 0..256 {
+                match conn.poll_for_event() {
+                    Ok(Some(Event::XinputRawMotion(_))) => saw_motion = true,
+                    Ok(Some(Event::XinputRawButtonPress(event))) => {
+                        // 同一物理按键会同时以从设备和主设备各报一条原始事件，时间戳相同，去重。
+                        let key = (event.time, event.detail, true);
+                        if !recent_buttons.contains(&key) {
+                            recent_buttons.push_back(key);
+                            if recent_buttons.len() > 32 {
+                                recent_buttons.pop_front();
+                            }
+                            buttons_changed.push((event.detail, true));
+                        }
+                    }
+                    Ok(Some(Event::XinputRawButtonRelease(event))) => {
+                        let key = (event.time, event.detail, false);
+                        if !recent_buttons.contains(&key) {
+                            recent_buttons.push_back(key);
+                            if recent_buttons.len() > 32 {
+                                recent_buttons.pop_front();
+                            }
+                            buttons_changed.push((event.detail, false));
+                        }
+                    }
+                    Ok(Some(_)) => {}
+                    Ok(None) => break,
+                    Err(error) => {
+                        failed = Some(format!("读取 X11 鼠标事件失败：{error}"));
+                        break;
+                    }
+                }
+            }
+            if let Some(error) = failed {
+                if let Ok(mut current) = LAST_ERROR.lock() {
+                    *current = Some(error);
+                }
+                return;
+            }
+            if !saw_motion && buttons_changed.is_empty() {
+                std::thread::sleep(Duration::from_millis(8));
+                continue;
+            }
+            let Some((x, y)) = position(&conn, root) else {
+                continue;
+            };
+            let now = Instant::now();
+            let mut emitted_motion = false;
+            if saw_motion && now.duration_since(last_motion) >= Duration::from_millis(12) {
+                callback(x, y, buttons != 0, false, false, 0, false);
+                last_motion = now;
+                emitted_motion = true;
+            }
+            if buttons_changed.is_empty() && !emitted_motion {
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            for (button, pressed) in buttons_changed {
+                let bit = button_bit(button);
+                if bit == 0 {
+                    continue;
+                }
+                if pressed {
+                    buttons |= bit;
+                } else {
+                    buttons &= !bit;
+                }
+                callback(
+                    x,
+                    y,
+                    buttons != 0,
+                    pressed && button == 1,
+                    !pressed && button == 1,
+                    0,
+                    false,
+                );
+            }
+        }
+    }
+
+    pub(super) fn start(callback: Callback) -> Result<(), String> {
+        if is_wayland_session() {
+            return Err("Wayland 会话不提供全局鼠标监听，鼠标手势仅在 X11 会话可用".into());
+        }
+        let _ = CALLBACK.set(callback);
+        stop();
+        if let Ok(mut error) = LAST_ERROR.lock() {
+            *error = None;
+        }
+        let (conn, screen_num) =
+            x11rb::connect(None).map_err(|error| format!("连接 X11 失败：{error}"))?;
+        let root = conn
+            .setup()
+            .roots
+            .get(screen_num)
+            .ok_or_else(|| "X11 没有可用屏幕".to_string())?
+            .root;
+        let version = conn
+            .xinput_xi_query_version(2, 0)
+            .map_err(|error| format!("查询 XInput2 失败：{error}"))?
+            .reply()
+            .map_err(|error| format!("查询 XInput2 失败：{error}"))?;
+        if version.major_version < 2 {
+            return Err("当前 X 服务器不支持 XInput2".into());
+        }
+        let mask = xinput::XIEventMask::RAW_MOTION
+            | xinput::XIEventMask::RAW_BUTTON_PRESS
+            | xinput::XIEventMask::RAW_BUTTON_RELEASE;
+        conn.xinput_xi_select_events(
+            root,
+            &[xinput::EventMask {
+                deviceid: u16::from(xinput::Device::ALL),
+                mask: vec![mask],
+            }],
+        )
+        .map_err(|error| format!("订阅 X11 原始鼠标事件失败：{error}"))?
+        .check()
+        .map_err(|error| format!("订阅 X11 原始鼠标事件失败：{error}"))?;
+        conn.flush()
+            .map_err(|error| format!("刷新 X11 连接失败：{error}"))?;
+        STOP.store(false, Ordering::Release);
+        let handle = std::thread::Builder::new()
+            .name("sayit-mouse-x11".into())
+            .spawn(move || run_listener(conn, root, callback))
+            .map_err(|error| format!("启动 X11 鼠标监听失败：{error}"))?;
+        *HANDLE.lock().map_err(|_| "鼠标监听状态锁失败".to_string())? = Some(handle);
+        Ok(())
+    }
+
+    pub(super) fn stop() {
+        STOP.store(true, Ordering::Release);
+        if let Ok(mut handle) = HANDLE.lock() {
+            if let Some(handle) = handle.take() {
+                let _ = handle.join();
+            }
+        }
+    }
+
+    pub(super) fn ensure_enabled() -> Result<(), String> {
+        if is_wayland_session() {
+            return Err("Wayland 会话不提供全局鼠标监听，鼠标手势仅在 X11 会话可用".into());
+        }
+        if let Ok(error) = LAST_ERROR.lock() {
+            if let Some(error) = error.clone() {
+                return Err(error);
+            }
+        }
+        let alive = HANDLE
+            .lock()
+            .map_err(|_| "鼠标监听状态锁失败".to_string())?
+            .as_ref()
+            .is_some_and(|handle| !handle.is_finished());
+        if alive {
+            Ok(())
+        } else {
+            Err("X11 鼠标监听未运行".into())
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod platform {
     type Callback = fn(f64, f64, bool, bool, bool, u8, bool);
     pub(super) fn start(_callback: Callback) -> Result<(), String> {

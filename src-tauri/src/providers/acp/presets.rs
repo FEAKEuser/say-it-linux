@@ -619,7 +619,54 @@ pub fn launch_acp_login(profile: &ProviderProfile) -> Result<String, String> {
         .into())
     }
 
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        let joined_path = std::env::join_paths(augmented_path_entries())
+            .ok()
+            .and_then(|raw| raw.into_string().ok());
+        let full_cmd = build_posix_login_command(joined_path.as_deref(), &bin, &args)?;
+        for program in [
+            "xdg-terminal-exec",
+            "konsole",
+            "gnome-terminal",
+            "kgx",
+            "alacritty",
+            "kitty",
+            "wezterm",
+            "xterm",
+        ] {
+            let mut command = std::process::Command::new(program);
+            match program {
+                "xdg-terminal-exec" => {
+                    command.args(["sh", "-c", &full_cmd]);
+                }
+                "gnome-terminal" | "kgx" => {
+                    command.args(["--", "sh", "-c", &full_cmd]);
+                }
+                "wezterm" => {
+                    command.args(["start", "--", "sh", "-c", &full_cmd]);
+                }
+                "kitty" => {
+                    command.args(["sh", "-c", &full_cmd]);
+                }
+                _ => {
+                    command.args(["-e", "sh", "-c", &full_cmd]);
+                }
+            }
+            if command.spawn().is_ok() {
+                return Ok(crate::i18n::tr3(
+                    "已打开终端，完成登录后返回点击「检测连接」",
+                    "已開啟終端，完成登入後返回點擊「偵測連線」",
+                    "Terminal opened. Finish signing in, then return and click Check Connection.",
+                )
+                .into());
+            }
+        }
+        let fallback = build_posix_login_command(None, &bin, &args)?;
+        Err(format!("请在终端运行 `{fallback}` 完成登录"))
+    }
+
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let fallback = build_posix_login_command(None, &bin, &args)?;
         Err(format!("请在终端运行 `{fallback}` 完成登录"))

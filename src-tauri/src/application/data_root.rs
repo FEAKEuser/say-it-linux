@@ -777,7 +777,34 @@ fn free_space_bytes(path: &Path) -> Option<u64> {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+fn free_space_bytes(path: &Path) -> Option<u64> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let probe = if path.exists() {
+        path.to_path_buf()
+    } else {
+        path.ancestors().find(|ancestor| ancestor.exists())?.to_path_buf()
+    };
+    let c_path = CString::new(probe.as_os_str().as_bytes()).ok()?;
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `c_path` 是以 NUL 结尾的有效路径，`stats` 在返回 0 时才被初始化并读取。
+    let rc = unsafe { libc::statvfs(c_path.as_ptr(), stats.as_mut_ptr()) };
+    if rc != 0 {
+        return None;
+    }
+    // SAFETY: `statvfs` 成功返回后已填充整个结构体。
+    let stats = unsafe { stats.assume_init() };
+    let blocks = stats.f_bavail as u64;
+    let block_size = if stats.f_frsize > 0 {
+        stats.f_frsize as u64
+    } else {
+        stats.f_bsize as u64
+    };
+    Some(blocks.saturating_mul(block_size))
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn free_space_bytes(_path: &Path) -> Option<u64> {
     None
 }

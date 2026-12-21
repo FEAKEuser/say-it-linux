@@ -331,32 +331,104 @@ pub(crate) async fn start_backend_mic(
     .map_err(|e| format!("麦克风启动任务异常：{e}"))?
 }
 
+enum PreparedBackendMic {
+    Cpal {
+        device: cpal::Device,
+        config: cpal::SupportedStreamConfig,
+        fallback: bool,
+    },
+    #[cfg(feature = "performance-acceptance")]
+    None,
+    #[cfg(target_os = "linux")]
+    Pulse {
+        source: Option<String>,
+        fallback: bool,
+    },
+}
+
+enum BackendMicCapture {
+    Stream(Option<cpal::Stream>),
+    #[cfg(target_os = "linux")]
+    Process {
+        child: Arc<Mutex<Option<std::process::Child>>>,
+        stopping: Arc<std::sync::atomic::AtomicBool>,
+        reader: Option<std::thread::JoinHandle<()>>,
+    },
+}
+
+impl BackendMicCapture {
+    fn stop(self) {
+        match self {
+            Self::Stream(_stream) => {}
+            #[cfg(target_os = "linux")]
+            Self::Process {
+                child,
+                stopping,
+                reader,
+            } => {
+                stopping.store(true, std::sync::atomic::Ordering::Release);
+                if let Ok(mut guard) = child.lock() {
+                    if let Some(mut child) = guard.take() {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                }
+                if let Some(reader) = reader {
+                    let _ = reader.join();
+                }
+            }
+        }
+    }
+}
+
 fn prepare_backend_mic_input(
     requested: &Option<String>,
-) -> Result<Option<(cpal::Device, cpal::SupportedStreamConfig, bool)>, String> {
+) -> Result<PreparedBackendMic, String> {
     #[cfg(feature = "performance-acceptance")]
     if requested.as_deref() == Some("__sayit_acceptance__") {
         // 隔离验收仅替代设备输入，下面的 worker、绑定、尾包与停止路径照常运行。
-        return Ok(None);
+        return Ok(PreparedBackendMic::None);
     }
     let host = cpal::default_host();
+    #[cfg(target_os = "linux")]
+    if let Some(name) = requested.as_deref() {
+        if crate::desktop::linux_audio::pulse_source_exists(name) == Some(true) {
+            return Ok(PreparedBackendMic::Pulse {
+                source: Some(name.to_string()),
+                fallback: false,
+            });
+        }
+    }
     let (device, fallback) = match requested.as_deref() {
         Some(name) => match find_input_device_by_name(&host, name) {
-            Some(device) => (device, false),
-            None => (
-                host.default_input_device().ok_or("未找到默认麦克风输入设备")?,
-                true,
-            ),
+            Some(device) => (Some(device), false),
+            None => (host.default_input_device(), true),
         },
-        None => (
-            host.default_input_device().ok_or("未找到默认麦克风输入设备")?,
-            false,
-        ),
+        None => (host.default_input_device(), false),
     };
-    let config = device
-        .default_input_config()
-        .map_err(|e| format!("读取麦克风配置失败: {e}"))?;
-    Ok(Some((device, config, fallback)))
+    match device {
+        Some(device) => {
+            let config = device
+                .default_input_config()
+                .map_err(|e| format!("读取麦克风配置失败: {e}"))?;
+            let fallback = requested.is_some() && fallback;
+            Ok(PreparedBackendMic::Cpal {
+                device,
+                config,
+                fallback,
+            })
+        }
+        None => {
+            #[cfg(target_os = "linux")]
+            if crate::desktop::linux_audio::pulse_sources().is_some() {
+                return Ok(PreparedBackendMic::Pulse {
+                    source: None,
+                    fallback: requested.is_some(),
+                });
+            }
+            Err("未找到默认麦克风输入设备".to_string())
+        }
+    }
 }
 
 pub(crate) fn start_backend_mic_inner(
@@ -422,13 +494,16 @@ pub(crate) fn start_backend_mic_inner(
     }
 
     let input = prepare_backend_mic_input(&requested)?;
-    let (sample_rate, channels, fallback) = match input.as_ref() {
-        Some((_, config, fallback)) => (
+    let (sample_rate, channels, fallback) = match &input {
+        PreparedBackendMic::Cpal { config, fallback, .. } => (
             config.sample_rate().0,
             config.channels().max(1) as usize,
             *fallback,
         ),
-        None => (48_000, 1, false),
+        #[cfg(feature = "performance-acceptance")]
+        PreparedBackendMic::None => (48_000, 1, false),
+        #[cfg(target_os = "linux")]
+        PreparedBackendMic::Pulse { fallback, .. } => (48_000, 1, *fallback),
     };
     let resolved_device_name = if fallback { None } else { requested.clone() };
     let (worker_tx, worker_rx) = std::sync::mpsc::channel::<BackendMicCommand>();
@@ -458,19 +533,47 @@ pub(crate) fn start_backend_mic_inner(
         guard.worker_id
     };
     std::thread::spawn(move || {
-        let built = match input {
-            Some((device, config, _)) => {
-                build_backend_mic_stream(mic.clone(), worker_for_stream, &device, &config).and_then(|stream| {
+        let built = (|| -> Result<BackendMicCapture, String> {
+            match input {
+                PreparedBackendMic::Cpal { device, config, .. } => {
+                    let stream =
+                        build_backend_mic_stream(mic.clone(), worker_for_stream, &device, &config)?;
                     stream
                         .play()
                         .map_err(|error| format!("启动麦克风输入流失败: {error}"))?;
-                    Ok(Some(stream))
-                })
+                    Ok(BackendMicCapture::Stream(Some(stream)))
+                }
+                #[cfg(feature = "performance-acceptance")]
+                PreparedBackendMic::None => Ok(BackendMicCapture::Stream(None)),
+                #[cfg(target_os = "linux")]
+                PreparedBackendMic::Pulse { source, .. } => {
+                    let (child, stdout, program) =
+                        super::linux_audio::spawn_record_process(source.as_deref(), 1)?;
+                    let stopping = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    let failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    let mic_reader = mic.clone();
+                    let worker_reader = worker_for_stream.clone();
+                    let reader = super::linux_audio::spawn_record_reader(
+                        stdout,
+                        1,
+                        stopping.clone(),
+                        move |samples| push_backend_mic_samples(&mic_reader, samples),
+                        move |message| {
+                            dlog!("[backend-mic] {message}");
+                            report_backend_mic_capture_error(&worker_reader, &failed, message);
+                        },
+                    );
+                    dlog!("[backend-mic] 已连接外部采集程序={program} source={source:?}");
+                    Ok(BackendMicCapture::Process {
+                        child: Arc::new(Mutex::new(Some(child))),
+                        stopping,
+                        reader: Some(reader),
+                    })
+                }
             }
-            None => Ok(None),
-        };
-        let stream = match built {
-            Ok(stream) => stream,
+        })();
+        let capture = match built {
+            Ok(capture) => capture,
             Err(err) => {
                 dlog!("[backend-mic] {err}");
                 if let Ok(mut guard) = mic.lock() {
@@ -576,7 +679,7 @@ pub(crate) fn start_backend_mic_inner(
                 }
             }
         }
-        drop(stream);
+        capture.stop();
         if let Ok(mut guard) = mic.lock() {
             if guard.worker_id == my_worker_id {
                 guard.worker = None;

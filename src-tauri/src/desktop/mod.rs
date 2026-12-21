@@ -6,13 +6,18 @@ pub(crate) mod backend_system_audio;
 #[cfg(target_os = "macos")]
 #[path = "backend_system_audio_macos.rs"]
 pub(crate) mod backend_system_audio;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+#[path = "backend_system_audio_linux.rs"]
+pub(crate) mod backend_system_audio;
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 #[path = "backend_system_audio_unsupported.rs"]
 pub(crate) mod backend_system_audio;
 pub(crate) mod context_debug;
 pub(crate) mod cue_player;
 pub(crate) mod floating_orb;
 pub(crate) mod indicator;
+#[cfg(target_os = "linux")]
+pub(crate) mod linux_audio;
 pub(crate) mod mouse_gesture;
 pub(crate) mod native_answer;
 pub(crate) mod native_candidate;

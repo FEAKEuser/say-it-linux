@@ -18,7 +18,9 @@ struct SavedMuteState {
     device_id: Option<String>,
     #[cfg(target_os = "macos")]
     mac: crate::macos_native::MacSavedMute,
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    _linux: (),
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     _unsupported: (),
 }
 
@@ -157,7 +159,7 @@ impl Drop for SystemMuteGuard {
 /// 当前平台静音是否会影响本应用自己的提示音输出。
 /// Windows 与 macOS 均走默认输出设备静音，开启开始提示音时需等起始音播完再静音，避免吞掉开始音。
 pub(crate) fn system_mute_affects_own_cues() -> bool {
-    cfg!(any(windows, target_os = "macos"))
+    cfg!(any(windows, target_os = "macos", target_os = "linux"))
 }
 
 /// 尝试在录音期间静音系统默认输出；若原本已静音或系统接口不可用，返回 `None`。
@@ -275,7 +277,61 @@ mod platform {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+mod platform {
+    use super::SavedMuteState;
+    use std::process::Command;
+
+    fn run(program: &str, args: &[&str]) -> Result<String, String> {
+        let output = Command::new(program)
+            .args(args)
+            .env("LC_ALL", "C")
+            .output()
+            .map_err(|error| format!("执行 {program} 失败：{error}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "{program} {} 失败：{}",
+                args.join(" "),
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    fn wpctl(args: &[&str]) -> Result<String, String> {
+        run("wpctl", args)
+    }
+
+    fn pactl(args: &[&str]) -> Result<String, String> {
+        run("pactl", args)
+    }
+
+    pub(super) fn mute() -> Result<Option<SavedMuteState>, String> {
+        if let Ok(status) = wpctl(&["get-volume", "@DEFAULT_AUDIO_SINK@"]) {
+            if status.contains("[MUTED]") {
+                return Ok(None);
+            }
+            wpctl(&["set-mute", "@DEFAULT_AUDIO_SINK@", "1"])?;
+            return Ok(Some(SavedMuteState { _linux: () }));
+        }
+        let status = pactl(&["get-sink-mute", "@DEFAULT_SINK@"])?;
+        if status.to_ascii_lowercase().contains("yes") {
+            return Ok(None);
+        }
+        pactl(&["set-sink-mute", "@DEFAULT_SINK@", "1"])?;
+        Ok(Some(SavedMuteState { _linux: () }))
+    }
+
+    pub(super) fn restore(_saved: SavedMuteState) -> Result<(), String> {
+        if wpctl(&["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]).is_ok() {
+            return Ok(());
+        }
+        pactl(&["set-sink-mute", "@DEFAULT_SINK@", "0"])?;
+        Ok(())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod platform {
     use super::SavedMuteState;
 

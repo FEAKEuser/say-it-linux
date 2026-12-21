@@ -59,8 +59,8 @@ function buildDefaultExportStem(): string {
 }
 
 interface AudioDeviceList {
-  inputs: Array<{ name: string; isDefault: boolean }>;
-  outputs: Array<{ name: string; isDefault: boolean }>;
+  inputs: Array<{ name: string; label?: string; isDefault: boolean }>;
+  outputs: Array<{ name: string; label?: string; isDefault: boolean }>;
 }
 
 interface ObsInterpretAudioStatus {
@@ -470,13 +470,13 @@ export function LiveInterpretControls({ simple = false }: { simple?: boolean } =
 
   const inputSourceOptions = useMemo(() => [
     { value: "mic:default", label: t("assistant.liveInterpret.source.defaultMic") },
-    ...devices.inputs.map((dev) => ({ value: `mic:${dev.name}`, label: dev.name })),
+    ...devices.inputs.map((dev) => ({ value: `mic:${dev.name}`, label: dev.label ?? dev.name })),
     { value: "system:default", label: t("assistant.liveInterpret.source.systemAudio") },
   ], [devices.inputs, t]);
 
   const outputDeviceOptions = useMemo(() => [
     { value: "default", label: t("assistant.liveInterpret.output.defaultDevice") },
-    ...devices.outputs.map((dev) => ({ value: dev.name, label: dev.name })),
+    ...devices.outputs.map((dev) => ({ value: dev.name, label: dev.label ?? dev.name })),
   ], [devices.outputs, t]);
 
   const voiceModeOptions: Array<{ value: LiveInterpretVoiceMode; label: string }> = [

@@ -15,12 +15,12 @@ import {
 import { useAudioDevices } from "@/features/audio/devices";
 import { useDictPrefs } from "@/store/useDictPrefs";
 import { SUBTITLE_ASR_MODEL_OPTIONS } from "@/features/asr/modelOptions";
-import { isMacOS, isWindows } from "@/lib/platform";
+import { isLinux, isMacOS, isWindows } from "@/lib/platform";
 import { useModelCatalogRevision } from "@/features/asr/modelRegistry";
 import { ModelPicker } from "@/features/models/ModelPicker";
 import { useAsrUsageIssue, useOfferedAsrOptions } from "@/features/models/usage";
 
-const systemAudioSupported = isWindows || isMacOS;
+const systemAudioSupported = isWindows || isMacOS || isLinux;
 const SUBTITLE_SCENES = ["subtitles"];
 const systemAudioSupportsDeviceSelection = isWindows;
 
@@ -84,11 +84,11 @@ export function SubtitleSourceRow() {
         </option>
         {inputs.length > 0 && <option value="__group_inputs" disabled>{t("subtitles.section.groupInputs")}</option>}
         {inputs.map((device) => (
-          <option key={`in:${device.name}`} value={buildSubtitleSource("mic", device.name)}>{device.name}</option>
+          <option key={`in:${device.name}`} value={buildSubtitleSource("mic", device.name)}>{device.label ?? device.name}</option>
         ))}
         {systemAudioSupportsDeviceSelection && outputs.length > 0 && <option value="__group_outputs" disabled>{t("subtitles.section.groupOutputs")}</option>}
         {systemAudioSupportsDeviceSelection && outputs.map((device) => (
-          <option key={`out:${device.name}`} value={buildSubtitleSource("system", device.name)}>{device.name}</option>
+          <option key={`out:${device.name}`} value={buildSubtitleSource("system", device.name)}>{device.label ?? device.name}</option>
         ))}
       </Select>
     </Row>

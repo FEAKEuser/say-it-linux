@@ -75,7 +75,7 @@ export function MicDeviceSelect({
     >
       <option value={DEFAULT_INPUT_VALUE}>{t("common.mic.systemDefault")}</option>
       {inputs.map((device) => (
-        <option key={device.name} value={device.name}>{device.name}</option>
+        <option key={device.name} value={device.name}>{device.label ?? device.name}</option>
       ))}
     </Select>
   );

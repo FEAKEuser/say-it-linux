@@ -339,7 +339,6 @@ enum PreparedBackendMic {
     },
     #[cfg(feature = "performance-acceptance")]
     None,
-    #[cfg(target_os = "linux")]
     Pulse {
         source: Option<String>,
         fallback: bool,
@@ -348,7 +347,6 @@ enum PreparedBackendMic {
 
 enum BackendMicCapture {
     Stream(Option<cpal::Stream>),
-    #[cfg(target_os = "linux")]
     Process {
         child: Arc<Mutex<Option<std::process::Child>>>,
         stopping: Arc<std::sync::atomic::AtomicBool>,
@@ -360,7 +358,6 @@ impl BackendMicCapture {
     fn stop(self) {
         match self {
             Self::Stream(_stream) => {}
-            #[cfg(target_os = "linux")]
             Self::Process {
                 child,
                 stopping,
@@ -390,7 +387,6 @@ fn prepare_backend_mic_input(
         return Ok(PreparedBackendMic::None);
     }
     let host = cpal::default_host();
-    #[cfg(target_os = "linux")]
     if let Some(name) = requested.as_deref() {
         if crate::desktop::linux_audio::pulse_source_exists(name) == Some(true) {
             return Ok(PreparedBackendMic::Pulse {
@@ -419,7 +415,6 @@ fn prepare_backend_mic_input(
             })
         }
         None => {
-            #[cfg(target_os = "linux")]
             if crate::desktop::linux_audio::pulse_sources().is_some() {
                 return Ok(PreparedBackendMic::Pulse {
                     source: None,
@@ -502,7 +497,6 @@ pub(crate) fn start_backend_mic_inner(
         ),
         #[cfg(feature = "performance-acceptance")]
         PreparedBackendMic::None => (48_000, 1, false),
-        #[cfg(target_os = "linux")]
         PreparedBackendMic::Pulse { fallback, .. } => (48_000, 1, *fallback),
     };
     let resolved_device_name = if fallback { None } else { requested.clone() };
@@ -545,7 +539,6 @@ pub(crate) fn start_backend_mic_inner(
                 }
                 #[cfg(feature = "performance-acceptance")]
                 PreparedBackendMic::None => Ok(BackendMicCapture::Stream(None)),
-                #[cfg(target_os = "linux")]
                 PreparedBackendMic::Pulse { source, .. } => {
                     let (child, stdout, program) =
                         super::linux_audio::spawn_record_process(source.as_deref(), 1)?;

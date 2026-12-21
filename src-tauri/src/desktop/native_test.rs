@@ -349,7 +349,6 @@ fn show_orb_menu(app: &tauri::AppHandle, scene: &str) -> Result<(), String> {
         "error" => Some("请先结束当前悬浮球语音输入".to_string()),
         _ => return Err(format!("未知的设置面板状态：{scene}")),
     };
-    #[cfg(target_os = "linux")]
     let (work, scale) = {
         let monitors = sayit_overlay_linux::desktop_monitors();
         let monitor = monitors

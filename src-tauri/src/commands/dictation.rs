@@ -110,7 +110,6 @@ pub(crate) fn resolve_application_identity(
             window_title: None,
         })
     }
-    #[cfg(target_os = "linux")]
     {
         if !path.is_file() {
             return Err("请选择有效的可执行文件或 .desktop 启动项".into());
@@ -261,7 +260,6 @@ pub(crate) async fn write_clipboard_text_inner(text: String) -> Result<(), Strin
         crate::windows_native::wait_clipboard_restored();
         #[cfg(target_os = "macos")]
         crate::macos_native::wait_clipboard_restored();
-        #[cfg(target_os = "linux")]
         {
             return crate::linux_native::clipboard::write_text(&text);
         }
@@ -280,7 +278,6 @@ pub(crate) async fn write_clipboard_text_inner(text: String) -> Result<(), Strin
 
 /// Linux 非 KDE Wayland 下 portal 逐字输入无法处理非 ASCII，实际执行前切到粘贴方式。
 pub(crate) fn effective_inject_method(method: String, text: &str) -> String {
-    #[cfg(target_os = "linux")]
     if method == "type" && crate::linux_native::input::portal_input_needs_paste(text) {
         return "paste".to_string();
     }
@@ -325,7 +322,6 @@ pub(crate) async fn inject_text_with_policy(
                 {
                     return crate::macos_native::type_text(&text);
                 }
-                #[cfg(target_os = "linux")]
                 {
                     return crate::linux_native::input::type_text(&text);
                 }
@@ -339,7 +335,6 @@ pub(crate) async fn inject_text_with_policy(
                     return enigo.text(&text).map_err(|e| format!("模拟输入失败: {e}"));
                 }
             }
-            #[cfg(target_os = "linux")]
             crate::linux_native::clipboard::write_text(&text)?;
             #[cfg(not(target_os = "linux"))]
             {
@@ -358,7 +353,6 @@ pub(crate) async fn inject_text_with_policy(
             {
                 return crate::windows_native::send_paste_shortcut();
             }
-            #[cfg(not(any(target_os = "macos", windows)))]
             return send_keep_result_paste_shortcut();
         }
         if method == "type" {
@@ -366,7 +360,6 @@ pub(crate) async fn inject_text_with_policy(
             {
                 return crate::macos_native::type_text(&text);
             }
-            #[cfg(target_os = "linux")]
             {
                 return crate::linux_native::input::type_text(&text);
             }
@@ -396,7 +389,6 @@ pub(crate) async fn inject_text_with_policy(
             return crate::windows_native::paste_text(&text);
         }
 
-        #[cfg(target_os = "linux")]
         {
             // paste 模式
             let previous = crate::linux_native::clipboard::read_text().ok().flatten();
@@ -454,9 +446,7 @@ pub(crate) async fn inject_text_with_policy(
     result
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
 fn send_keep_result_paste_shortcut() -> Result<(), String> {
-    #[cfg(target_os = "linux")]
     {
         return crate::linux_native::input::paste_shortcut();
     }
@@ -480,9 +470,7 @@ fn send_keep_result_paste_shortcut() -> Result<(), String> {
     }
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
 fn send_paste_shortcut() -> Result<(), String> {
-    #[cfg(target_os = "linux")]
     {
         return crate::linux_native::input::paste_shortcut();
     }

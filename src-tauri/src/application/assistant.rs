@@ -18,7 +18,6 @@ const ANSWER_CONTENT_HEIGHT: f64 = 420.0;
 const ANSWER_SHADOW_GUTTER: f64 = 40.0;
 const ANSWER_WINDOW_WIDTH: f64 = ANSWER_CONTENT_WIDTH + ANSWER_SHADOW_GUTTER * 2.0;
 const ANSWER_WINDOW_HEIGHT: f64 = ANSWER_CONTENT_HEIGHT + ANSWER_SHADOW_GUTTER * 2.0;
-#[cfg(not(windows))]
 static REGISTERED_SHORTCUTS: OnceLock<Mutex<Vec<(AssistantAction, String)>>> = OnceLock::new();
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -73,14 +72,12 @@ impl AssistantShortcutSettings {
 /// 不能只靠在每个失败分支手写清理——`set_shortcuts` 里曾经有两处提前返回漏掉了它，
 /// 导致已注册的组合留在 OS 里而应用侧的表已被清空，二者永久失配（幽灵热键 +
 /// 后续保存全部 AlreadyRegistered）。用守卫兜住，新增的提前返回也不会再漏。
-#[cfg(not(windows))]
 struct RegistrationGuard<'a> {
     app: &'a AppHandle,
     registered: Vec<(AssistantAction, String)>,
     committed: bool,
 }
 
-#[cfg(not(windows))]
 impl<'a> RegistrationGuard<'a> {
     fn new(app: &'a AppHandle) -> Self {
         Self {
@@ -100,7 +97,6 @@ impl<'a> RegistrationGuard<'a> {
     }
 }
 
-#[cfg(not(windows))]
 impl Drop for RegistrationGuard<'_> {
     fn drop(&mut self) {
         if self.committed {
@@ -116,7 +112,6 @@ impl Drop for RegistrationGuard<'_> {
     }
 }
 
-#[cfg(not(windows))]
 fn accelerator(shortcut: &AssistantShortcut) -> Result<Option<String>, String> {
     let code = shortcut.key_code.trim();
     if code.is_empty() {
@@ -214,7 +209,6 @@ fn set_shortcuts_inner(
     crate::hotkey::set_assistant_hotkeys(&bindings)
 }
 
-#[cfg(not(windows))]
 fn set_shortcuts_inner(
     app: &AppHandle,
     settings: &AssistantShortcutSettings,
@@ -258,7 +252,6 @@ fn set_shortcuts_inner(
                 fn_bindings.push((mods, action, binding.trigger_mode));
                 continue;
             }
-            #[cfg(not(target_os = "macos"))]
             return Err(
                 "Fn 单键快捷键仅受 macOS 支持；Windows 键盘通常不会把 Fn 作为独立按键交给应用"
                     .into(),
@@ -1774,7 +1767,6 @@ async fn select_last_delivery(
     if crate::active_app_context::focused_target_editability(target)? != Some(true) {
         return Err(NO_SELECTION_ERROR.into());
     }
-    #[cfg(target_os = "linux")]
     if crate::active_app_context::focused_target_editability(target)? == Some(false) {
         return Err(NO_SELECTION_ERROR.into());
     }
@@ -1804,13 +1796,11 @@ async fn wait_modifiers_released() -> Result<(), String> {
     }
     #[cfg(windows)]
     return Err("请松开快捷键后再试".into());
-    #[cfg(not(windows))]
     Ok(())
 }
 
 /// `select` 时按住 Shift 按 `steps` 次左方向键往回选，否则按一次右方向键收起选区。
 async fn move_caret(steps: usize, select: bool) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
     {
         return tauri::async_runtime::spawn_blocking(move || {
             crate::linux_native::input::move_caret(steps, select)
@@ -5603,7 +5593,6 @@ mod tests {
     /// `set_shortcuts` 现在依赖「先全部解析、再动手注册」：解析必须是纯函数且能对
     /// 解析阶段对齐听写快捷键支持的键集合；无法由 global_shortcut 注册的按键（如 CapsLock 或未知键）
     /// 必须在解析阶段明确报错，确保 parse-first 不留幽灵热键。
-    #[cfg(not(windows))]
     #[test]
     fn accelerator_accepts_only_the_supported_key_set() {
         assert_eq!(accelerator(&shortcut("KeyA")).unwrap().as_deref(), Some("Control+A"));

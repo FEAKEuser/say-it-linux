@@ -138,9 +138,9 @@ describe("i18n dictionaries integrity", () => {
   });
 
   it("switches output across zh-Hans, zh-Hant, and en", () => {
-    expect(tFor("zh-Hans", "common.brand")).toBe("说吧!");
-    expect(tFor("zh-Hant", "common.brand")).toBe("說吧!");
-    expect(tFor("en", "common.brand")).toBe("SayIt");
+    expect(tFor("zh-Hans", "common.brand")).toBe("说吧! Linux");
+    expect(tFor("zh-Hant", "common.brand")).toBe("說吧! Linux");
+    expect(tFor("en", "common.brand")).toBe("SayIt Linux");
     expect(tFor("zh-Hans", "common.language.zhHans")).toBe("简体中文");
     expect(tFor("zh-Hant", "common.language.zhHant")).toBe("繁體中文");
     expect(tFor("en", "common.language.en")).toBe("English");
@@ -157,12 +157,12 @@ describe("i18n store, LanguageSelect, and catalog localization", () => {
     expect(useLocaleStore.getState().preference).toBe("system");
     expect(useLocaleStore.getState().locale).toBe("en");
     expect(document.documentElement.lang).toBe("en");
-    expect(t("common.brand")).toBe("SayIt");
+    expect(t("common.brand")).toBe("SayIt Linux");
 
     applyLiveLocaleChange({ locale: "zh-Hant", resolved: "zh-Hant", systemLocale: "en" });
     expect(useLocaleStore.getState().locale).toBe("zh-Hant");
     expect(document.documentElement.lang).toBe("zh-Hant");
-    expect(t("common.brand")).toBe("說吧!");
+    expect(t("common.brand")).toBe("說吧! Linux");
   });
 
   it("keeps the Follow System option strictly in the user's OS system language regardless of active UI locale", () => {
@@ -192,8 +192,6 @@ describe("i18n store, LanguageSelect, and catalog localization", () => {
     expect(localizeProviderName("bailian", "阿里云百炼", "en")).toBe("Alibaba DashScope");
     expect(localizeProviderFieldLabel("volcengine", "apiKey", "语音 API Key", "zh-Hant")).toBe("語音 API Key");
     expect(localizeProviderFieldLabel("volcengine", "apiKey", "语音 API Key", "en")).toBe("Speech API Key");
-    expect(localizeModelLabel("apple-speech-transcriber-live", "Apple 系统本地识别", "zh-Hant")).toBe("Apple 系統本機辨識");
-    expect(localizeModelLabel("apple-speech-transcriber-live", "Apple 系统本地识别", "en")).toBe("Apple On-Device Speech");
     expect(localizeSceneName("代码编辑器", "zh-Hant")).toBe("程式碼編輯器");
     expect(localizeSceneName("AI 对话", "en")).toBe("AI Chat");
   });

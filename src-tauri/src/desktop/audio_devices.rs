@@ -34,7 +34,6 @@ pub(crate) fn list_audio_devices() -> Result<AudioDeviceList, String> {
         })
         .collect();
 
-    #[cfg(target_os = "linux")]
     if let Some(sources) = crate::desktop::linux_audio::pulse_sources() {
         let inputs = sources
             .into_iter()
@@ -66,7 +65,6 @@ pub(crate) fn list_audio_devices() -> Result<AudioDeviceList, String> {
 
 /// 仅枚举麦克风输入设备名称（供托盘菜单使用，跳过无关的播放输出设备枚举）。
 pub(crate) fn list_input_device_names() -> Result<Vec<String>, String> {
-    #[cfg(target_os = "linux")]
     if let Some(sources) = crate::desktop::linux_audio::pulse_sources() {
         return Ok(sources.into_iter().map(|node| node.name).collect());
     }

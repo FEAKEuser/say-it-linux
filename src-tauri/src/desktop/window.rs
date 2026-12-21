@@ -5,7 +5,6 @@ use crate::state::*;
 /// Linux 的 tao 0.35 在 GTK 窗口尚未 realize（未 show）时调用
 /// `set_ignore_cursor_events` 会对 `window()` unwrap None 直接崩溃。
 /// 未显示时先记下期望状态，等窗口首次 show 后由 `apply_pending_ignore_cursor` 补上。
-#[cfg(target_os = "linux")]
 static PENDING_IGNORE_CURSOR: std::sync::Mutex<Option<std::collections::HashMap<String, bool>>> =
     std::sync::Mutex::new(None);
 
@@ -13,7 +12,6 @@ pub(crate) fn set_ignore_cursor_events(
     window: &tauri::WebviewWindow,
     ignore: bool,
 ) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
     if !window.is_visible().unwrap_or(false) {
         if let Ok(mut pending) = PENDING_IGNORE_CURSOR.lock() {
             pending
@@ -28,7 +26,6 @@ pub(crate) fn set_ignore_cursor_events(
 }
 
 pub(crate) fn apply_pending_ignore_cursor(window: &tauri::WebviewWindow) {
-    #[cfg(target_os = "linux")]
     {
         let pending = PENDING_IGNORE_CURSOR
             .lock()

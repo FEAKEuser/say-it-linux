@@ -2894,7 +2894,6 @@ mod tests {
         assert!(!project(sensevoice, false));
     }
 
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     #[test]
     fn polish_descriptor_needs_no_models_but_only_polish_capability() {
         let value: Value =

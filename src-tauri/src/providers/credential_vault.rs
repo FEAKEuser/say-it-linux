@@ -558,7 +558,6 @@ fn replace_file(source: &Path, destination: &Path) -> Result<(), String> {
         }
         .map_err(|error| format!("原子替换文件失败：{error}"))?;
     }
-    #[cfg(not(windows))]
     fs::rename(source, destination).map_err(|error| format!("原子替换文件失败：{error}"))?;
 
     sync_directory(destination.parent().ok_or("原子替换目标目录无效")?)

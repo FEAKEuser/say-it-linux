@@ -792,7 +792,6 @@ fn run(action: AnswerAction) {
                 crate::windows_native::wait_clipboard_restored();
                 #[cfg(target_os = "macos")]
                 crate::macos_native::wait_clipboard_restored();
-                #[cfg(target_os = "linux")]
                 {
                     match crate::linux_native::clipboard::read_text() {
                         Ok(Some(text)) => post_if_started::<AnswerWindow>(Command::Paste(text)),

@@ -21,11 +21,6 @@
       "config": {"model": "fixture-model", "models": []}
     },
     {
-      "id": "apple-speech", "kind": "builtin-macos-speech", "displayName": "Apple 系统本地识别",
-      "authKind": "none", "capabilities": ["asr"], "enabled": true,
-      "config": {}
-    },
-    {
       "id": "bailian", "kind": "sdk:bailian", "displayName": "阿里云百炼",
       "authKind": "api-key", "capabilities": ["asr", "llm", "translation"], "enabled": true,
       "config": {"languageHints": ["en"], "semanticPunctuationEnabled": false, "staleOnly": true}

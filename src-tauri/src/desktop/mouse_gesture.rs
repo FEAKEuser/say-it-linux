@@ -1236,7 +1236,6 @@ mod platform {
     }
 }
 
-#[cfg(target_os = "linux")]
 mod platform {
     use super::*;
     use std::sync::Mutex;

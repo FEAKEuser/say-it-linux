@@ -48,7 +48,6 @@ pub(crate) fn list_system_fonts() -> Result<Vec<String>, String> {
 }
 
 /// Linux 走 fontconfig 的 `fc-list`（GTK/Qt 都认这套系统字体表）。
-#[cfg(target_os = "linux")]
 #[tauri::command]
 pub(crate) fn list_system_fonts() -> Result<Vec<String>, String> {
     let output = std::process::Command::new("fc-list")

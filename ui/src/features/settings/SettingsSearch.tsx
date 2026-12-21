@@ -118,17 +118,6 @@ export function getSettingsSearchItems(translate: typeof defaultT = defaultT): S
       targetText: translate("settings.search.item.dictationProfiles.target"),
       keywords: "听写方案 按软件区分 按快捷键区分 方案 预设 私密聊天 原文直出 场景 覆写 dictation profiles presets per app shortcut override",
     },
-    ...(!isMacOS
-      ? [{
-        id: "sayit-ime",
-        label: translate("settings.search.item.sayitIme.label"),
-        target: { view: "dictation" as const, section: "ime" as const },
-        tabLabel: dictationTab,
-        section: translate("settings.search.item.sayitIme.section"),
-        targetText: translate("settings.search.item.sayitIme.target"),
-        keywords: "说吧输入法 输入法 beta 测试版 拼音 全拼 双拼 小鹤 自然码 微软 模糊音 候选重排 语法模型 万象 错拼纠错 屏幕热词 流式上屏 sayit ime pinyin",
-      }]
-      : []),
     {
       id: "microphone-keepalive",
       label: translate("settings.micCue.keepAlive"),

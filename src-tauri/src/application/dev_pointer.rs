@@ -81,7 +81,6 @@ fn run(seconds: u64) {
     }));
 }
 
-#[cfg(not(windows))]
 fn run(_seconds: u64) {}
 
 #[tauri::command]

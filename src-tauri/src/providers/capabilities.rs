@@ -285,7 +285,6 @@ impl OcrProvider {
         {
             Self::System
         }
-        #[cfg(not(target_os = "macos"))]
         {
             Self::PpOcr
         }

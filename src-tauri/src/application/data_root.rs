@@ -777,7 +777,6 @@ fn free_space_bytes(path: &Path) -> Option<u64> {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn free_space_bytes(path: &Path) -> Option<u64> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -1194,7 +1193,6 @@ mod tests {
                 PathBuf::from(r"E:\SayItData")
             );
         }
-        #[cfg(not(windows))]
         {
             assert_eq!(
                 resolve_custom_target_dir(Path::new("/"), &default),

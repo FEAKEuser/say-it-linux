@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { buildAssetUrls } from "./updater-manifest.mjs";
 
 /**
  * 从 CHANGELOG 中取出某个版本那一节的全文。
@@ -54,24 +53,20 @@ function hasSubstantiveReleaseNotes(body) {
   });
 }
 
-/** 生成放在 Release 描述顶部的快捷下载区块（CNB 国内加速 + GitHub 直链）。 */
+/** 生成放在 Release 描述顶部的快捷下载区块（GitHub 直链）。 */
 export function buildReleaseDownloadsSection(version) {
   const tag = `v${version}`;
+  const repo = "https://github.com/FEAKEuser/say-it-linux";
   const rows = [
-    { label: "Windows（x64 安装包）", filename: `SayIt_${version}_x64-setup.exe` },
-    { label: "macOS（Apple Silicon `arm64`）", filename: `SayIt_${version}_arm64.dmg` },
-  ].map(({ label, filename }) => {
-    const [cnbUrl, githubUrl] = buildAssetUrls({ tag, filename, includeCnb: true });
-    return `| ${label} | [${filename}](${cnbUrl}) | [${filename}](${githubUrl}) |`;
-  });
+    { label: "RPM（x86_64）", filename: `SayItLinux_${version}_x86_64.rpm` },
+    { label: "DEB（amd64）", filename: `SayItLinux_${version}_amd64.deb` },
+  ].map(({ label, filename }) => `| ${label} | [${filename}](${repo}/releases/download/${tag}/${filename}) |`);
   return [
     "## 立即下载",
     "",
-    "| 平台 | 国内高速下载（CNB） | GitHub 下载 |",
-    "| --- | --- | --- |",
+    "| 安装包 | GitHub 下载 |",
+    "| --- | --- |",
     ...rows,
-    "",
-    "> 提示：国内镜像保留最近两个正式版，历史旧版若失效请点击右侧 GitHub 下载。",
   ].join("\n");
 }
 

@@ -348,7 +348,6 @@ fn current_local_datetime() -> LocalDateTimeParts {
     }
 }
 
-#[cfg(not(windows))]
 fn current_local_datetime() -> LocalDateTimeParts {
     use std::ffi::{c_char, c_int, c_long};
     #[repr(C)]
@@ -412,7 +411,6 @@ fn read_clipboard_text_best_effort() -> String {
     crate::windows_native::wait_clipboard_restored();
     #[cfg(target_os = "macos")]
     crate::macos_native::wait_clipboard_restored();
-    #[cfg(target_os = "linux")]
     {
         return crate::linux_native::clipboard::read_text()
             .ok()

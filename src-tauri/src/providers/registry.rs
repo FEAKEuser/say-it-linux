@@ -267,24 +267,9 @@ mod tests {
     }
 
     #[test]
-    fn apple_system_model_keeps_one_stable_entry() {
-        let model = model_info("apple-speech-transcriber-live").unwrap();
-        assert_eq!(model.label, "Apple 系统本地识别");
-        assert_eq!(model.protocol, "builtin-macos-speech");
-        assert_eq!(
-            model
-                .scenes
-                .iter()
-                .filter(|scene| matches!(scene.as_str(), "dictationRealtime" | "subtitles"))
-                .count(),
-            2
-        );
-    }
-
-    #[test]
     fn test_model_count() {
-        // 10 个百炼、2 个火山（Seed-ASR 实时 + 豆包翻译）、4 个硅基、2 个 Groq、8 个可添加云端 ASR、Apple 本地实时与内置 PP-OCR。
-        assert_eq!(REGISTRY.len(), 28, "当前应有 28 个模型");
+        // 10 个百炼、2 个火山（Seed-ASR 实时 + 豆包翻译）、4 个硅基、2 个 Groq、8 个可添加云端 ASR 与内置 PP-OCR。
+        assert_eq!(REGISTRY.len(), 27, "当前应有 27 个模型");
     }
 
     #[test]

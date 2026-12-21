@@ -26,7 +26,6 @@ pub(crate) fn acceptance_stats() -> serde_json::Value {
             "busySkipped":BUSY_SKIPPED.load(std::sync::atomic::Ordering::Relaxed)
         })
     }
-    #[cfg(not(windows))]
     {
         serde_json::Value::Null
     }
@@ -99,7 +98,6 @@ pub(crate) fn request(app: &AppHandle) {
     }
 }
 
-#[cfg(not(windows))]
 pub(crate) fn request(_app: &AppHandle) {}
 
 #[cfg(windows)]

@@ -261,13 +261,10 @@ mod windows_impl {
 #[cfg(windows)]
 pub(crate) use windows_impl::{forget_current_thread, install, prepare_current_thread};
 
-#[cfg(not(windows))]
 pub(crate) fn prepare_current_thread() {}
 
-#[cfg(not(windows))]
 pub(crate) fn forget_current_thread() {}
 
-#[cfg(not(windows))]
 pub(crate) fn install(_app: &tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }

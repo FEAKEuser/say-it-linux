@@ -17,8 +17,8 @@ import appIcon from "../../../src-tauri/icons/source/icon.svg";
 
 const AUTHOR_NAME = "痕继痕迹";
 const AUTHOR_HOME = "https://space.bilibili.com/39337803";
-const REPO_NAME = "henjicc/say-it";
-const REPO_HOME = "https://github.com/henjicc/say-it";
+const REPO_NAME = "FEAKEuser/say-it-linux";
+const REPO_HOME = "https://github.com/FEAKEuser/say-it-linux";
 const LICENSE_URL = `${REPO_HOME}/blob/main/LICENSE`;
 const LINK_BUTTON_CLASS =
   "-mr-2 rounded-[var(--radius-sm)] px-2 py-1 text-[13px] text-[var(--color-accent-text)] hover:bg-[var(--color-surface-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]";
@@ -116,7 +116,7 @@ function useAboutState(active: boolean) {
   };
 
   const normalizedAppName = appName.replace(/！/g, "!");
-  const displayName = normalizedAppName === "说吧!" || normalizedAppName === "說吧!" || normalizedAppName === "SayIt"
+  const displayName = ["说吧!", "說吧!", "SayIt", "说吧! Linux", "說吧! Linux", "SayIt Linux"].includes(normalizedAppName)
     ? t("common.brand")
     : normalizedAppName;
   const prerelease = appVersion.includes("-");

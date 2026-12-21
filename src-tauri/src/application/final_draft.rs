@@ -49,69 +49,8 @@ trait FinalDraftObserverPort {
     >;
 }
 
-#[cfg(target_os = "macos")]
 struct PlatformDraftObserverPort;
 
-#[cfg(target_os = "macos")]
-impl FinalDraftObserverPort for PlatformDraftObserverPort {
-    fn start(
-        process_id: u32,
-        max_chars: usize,
-    ) -> Result<
-        (
-            PlatformObserver,
-            DraftSnapshot,
-            mpsc::UnboundedReceiver<ObserverEvent>,
-        ),
-        String,
-    > {
-        let (observer, snapshot, mut native_events) =
-            crate::macos_native::start_final_draft_observer(process_id, max_chars as u32)?;
-        let (sender, receiver) = mpsc::unbounded_channel();
-        tauri::async_runtime::spawn(async move {
-            while let Some(event) = native_events.recv().await {
-                let kind = match event.kind {
-                    crate::macos_native::MacFinalDraftEventKind::ValueChanged => {
-                        ObserverEventKind::ValueChanged
-                    }
-                    crate::macos_native::MacFinalDraftEventKind::FocusChanged => {
-                        ObserverEventKind::FocusChanged
-                    }
-                    crate::macos_native::MacFinalDraftEventKind::ReturnPressed => {
-                        ObserverEventKind::ReturnPressed
-                    }
-                    crate::macos_native::MacFinalDraftEventKind::Clicked => {
-                        ObserverEventKind::Clicked
-                    }
-                };
-                if sender
-                    .send(ObserverEvent {
-                        kind,
-                        value: event.value,
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
-        Ok((
-            PlatformObserver::Mac(observer),
-            DraftSnapshot {
-                value: snapshot.value,
-                selection_location: snapshot.selection_location,
-                selection_length: snapshot.selection_length,
-                truncated: snapshot.truncated,
-            },
-            receiver,
-        ))
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-struct PlatformDraftObserverPort;
-
-#[cfg(not(target_os = "macos"))]
 impl FinalDraftObserverPort for PlatformDraftObserverPort {
     fn start(
         _process_id: u32,
@@ -129,31 +68,13 @@ impl FinalDraftObserverPort for PlatformDraftObserverPort {
 }
 
 enum PlatformObserver {
-    #[cfg(target_os = "macos")]
-    Mac(crate::macos_native::MacFinalDraftObserver),
-    #[cfg(not(target_os = "macos"))]
     Unsupported,
 }
 
 impl PlatformObserver {
     fn snapshot(&self) -> Result<DraftSnapshot, String> {
-        #[cfg(target_os = "macos")]
-        match self {
-            Self::Mac(observer) => {
-                let snapshot = observer.snapshot()?;
-                Ok(DraftSnapshot {
-                    value: snapshot.value,
-                    selection_location: snapshot.selection_location,
-                    selection_length: snapshot.selection_length,
-                    truncated: snapshot.truncated,
-                })
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = self;
-            Err("unsupported: 当前平台尚未实现最终草稿观察".into())
-        }
+        let _ = self;
+        Err("unsupported: 当前平台尚未实现最终草稿观察".into())
     }
 }
 

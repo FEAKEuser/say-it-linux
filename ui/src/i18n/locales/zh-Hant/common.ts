@@ -1,8 +1,8 @@
 import type { zhCommon } from "../zh/common";
 
 export const zhHantCommon: Record<keyof typeof zhCommon, string> = {
-  "common.brand": "說吧!",
-  "common.brandFull": "說吧！",
+  "common.brand": "說吧! Linux",
+  "common.brandFull": "說吧! Linux",
   "common.language": "介面語言",
   "common.language.system": "跟隨系統",
   "common.language.zhHans": "简体中文",

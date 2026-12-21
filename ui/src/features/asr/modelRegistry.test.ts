@@ -77,8 +77,6 @@ describe("ASR model labels", () => {
     ];
     expect(options.length).toBeGreaterThan(0);
     expect(options.every((option) => option.mode && !/[（(](?:实时|非实时)[）)]/u.test(option.label))).toBe(true);
-    expect(options.find((option) => option.value === "apple-speech-transcriber-live")?.label)
-      .toBe("Apple 系统本地识别");
     expect(options.find((option) => option.value === "seed-asr-realtime-2.0")?.label)
       .toBe("Seed-ASR-Realtime-2.0");
     expect(options.find((option) => option.value === "qwen-audio-3.1-asr-flash-streaming")?.shownByDefault)
@@ -86,7 +84,7 @@ describe("ASR model labels", () => {
     expect(options.find((option) => option.value === "fun-asr-realtime-2026-02-28")?.shownByDefault)
       .toBe(false);
     expect(options.filter((option) => option.filterProviderId === "local").map((option) => option.value))
-      .toEqual(["apple-speech-transcriber-live", "local-plugin-fixture"]);
+      .toEqual(["local-plugin-fixture"]);
     expect(options.filter((option) => option.filterProviderId === "local").every((option) => option.filterProviderLabel === "本地"))
       .toBe(true);
   });

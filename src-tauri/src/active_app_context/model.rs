@@ -340,7 +340,6 @@ pub(crate) struct CapturedActiveAppContext {
 }
 
 impl CapturedActiveAppContext {
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     pub(crate) fn with_status(status: CaptureStatus) -> Self {
         Self {
             status,

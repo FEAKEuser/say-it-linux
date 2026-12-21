@@ -18,7 +18,6 @@ struct SavedMuteState {
     device_id: Option<String>,
     #[cfg(target_os = "macos")]
     mac: crate::macos_native::MacSavedMute,
-    #[cfg(target_os = "linux")]
     _linux: (),
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     _unsupported: (),
@@ -277,7 +276,6 @@ mod platform {
     }
 }
 
-#[cfg(target_os = "linux")]
 mod platform {
     use super::SavedMuteState;
     use std::process::Command;

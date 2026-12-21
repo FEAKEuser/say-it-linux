@@ -54,10 +54,10 @@ test("改动特定子 crate 才触发对应子 crate 检查", () => {
     ["cargo test --manifest-path src-tauri/Cargo.toml -p sayit-overlay-core"],
   );
 
-  const mac = planChecks(["src-tauri/crates/overlay-macos/src/lib.rs"], { platform: "win32" });
+  const linuxOverlay = planChecks(["src-tauri/crates/overlay-linux/src/lib.rs"], { platform: "linux" });
   assert.deepEqual(
-    mac.steps.map((s) => `${s.command} ${s.args.join(" ")}`),
-    ["npm run check:mac-overlay"],
+    linuxOverlay.steps.map((s) => `${s.command} ${s.args.join(" ")}`),
+    ["cargo test --manifest-path src-tauri/Cargo.toml -p sayit-overlay-linux"],
   );
 });
 

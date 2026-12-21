@@ -470,15 +470,6 @@ fn verify_signed_manifest(bytes: &[u8]) -> Result<UpdateManifest, String> {
 }
 
 fn current_platform_spec() -> Option<(&'static str, &'static str)> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    {
-        return Some(("windows-x86_64", ".exe"));
-    }
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        return Some(("macos-aarch64", ".dmg"));
-    }
-    #[allow(unreachable_code)]
     None
 }
 
@@ -1194,10 +1185,6 @@ async fn run_download_task(
 
         match verify_result {
             Ok((size, hash)) if size == available.size_bytes && hash == available.sha256 => {
-                #[cfg(windows)]
-                if final_path.exists() {
-                    let _ = tokio::fs::remove_file(&final_path).await;
-                }
                 if let Err(error) = tokio::fs::rename(&part_path, &final_path).await {
                     // 文件已通过 SHA-256 校验，重命名失败通常是本地文件占用，无需重下备用源。
                     last_errors.push(format!("保存安装包失败：{error}"));
@@ -1388,26 +1375,8 @@ pub(crate) async fn install_app_update(app: AppHandle) -> Result<(), String> {
         return Err("安装包完整性校验未通过，请重新下载".into());
     }
 
-    #[cfg(windows)]
-    {
-        std::process::Command::new(&path)
-            .spawn()
-            .map_err(|e| format!("启动安装程序失败：{e}"))?;
-        app.exit(0);
-        return Ok(());
-    }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| format!("打开安装包失败：{e}"))?;
-        return Ok(());
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        Err("当前平台暂不支持自动唤起安装".into())
-    }
+    let _ = (&app, &path);
+    Err("当前平台暂不支持自动唤起安装".into())
 }
 
 #[tauri::command]
@@ -1518,12 +1487,6 @@ pub(crate) fn tray_update_summary(state: &RuntimeState) -> Option<String> {
 
 /// 启动后延迟执行一次静默更新检查，并在长驻期间每 24 小时后台复查软件、已安装本地模型与官方插件。
 pub(crate) fn schedule_startup_check(app: AppHandle) {
-    #[cfg(feature = "performance-acceptance")]
-    {
-        let _ = app;
-        return;
-    }
-    #[cfg(not(feature = "performance-acceptance"))]
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(STARTUP_CHECK_DELAY).await;
         loop {

@@ -1246,7 +1246,6 @@ async fn start_session(
     let activation_target = select_activation_target(trigger, activation_target, current_target);
     let targetless_portal_injection = if cfg!(target_os = "linux") {
         !trigger.is_floating_orb() && {
-            #[cfg(target_os = "linux")]
             {
                 crate::linux_native::supports_targetless_injection()
             }
@@ -4199,7 +4198,6 @@ async fn finalize(app: AppHandle, epoch: u64) {
                 Err(error) => Err(error),
             },
             None => {
-                #[cfg(target_os = "linux")]
                 if !trigger.is_floating_orb() && crate::linux_native::supports_targetless_injection() {
                     play_cue_async(app.clone(), "end", &prefs);
                     end_cue_played = true;
@@ -5260,14 +5258,12 @@ pub(crate) fn repair_empty_asr_model(value: &mut Value) -> bool {
     true
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub(crate) fn active_app_context_ocr_model_from_value(value: &Value) -> String {
     serde_json::from_value::<DictationPrefs>(value.clone())
         .map(|prefs| prefs.active_app_context_ocr_model)
         .unwrap_or_default()
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub(crate) fn active_app_context_ocr_approved_providers_from_value(value: &Value) -> Vec<String> {
     serde_json::from_value::<DictationPrefs>(value.clone())
         .map(|prefs| prefs.active_app_context_ocr_approved_providers)
@@ -5444,7 +5440,6 @@ const DEFER_MUTE_CUE_CAP: Duration = Duration::from_millis(450);
 /// macOS CoreAudio 输出延迟较低，30ms 即可完整放出。
 #[cfg(windows)]
 const DEFER_MUTE_DRAIN_MARGIN: Duration = Duration::from_millis(70);
-#[cfg(not(windows))]
 const DEFER_MUTE_DRAIN_MARGIN: Duration = Duration::from_millis(30);
 /// 等待原生音频线程完成冷开并开始播放的超时上限。
 const DEFER_MUTE_START_TIMEOUT: Duration = Duration::from_millis(250);

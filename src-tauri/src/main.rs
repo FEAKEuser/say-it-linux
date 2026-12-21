@@ -1,5 +1,3 @@
-#![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
-
 mod active_app_context;
 mod application;
 mod asr_input;
@@ -11,31 +9,18 @@ mod audio_wav;
 mod cancellation;
 mod commands;
 mod desktop;
-#[cfg(windows)]
 mod hotkey;
-#[cfg(not(windows))]
-#[path = "hotkey_portable.rs"]
-mod hotkey;
-#[cfg(target_os = "linux")]
-mod linux_native;
 mod i18n;
 mod ime;
-#[cfg(target_os = "macos")]
-mod macos_native;
+mod linux_native;
 mod obs_overlay;
 mod ocr;
 mod persistence;
-#[cfg(all(test, windows))]
-mod performance_test_support;
-#[cfg(all(test, windows))]
-mod runtime_performance_tests;
 mod prelude;
 mod providers;
 mod stack_diagnostics;
 mod state;
 mod text_align;
-#[cfg(windows)]
-mod windows_native;
 
 use prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -125,9 +110,6 @@ static DEBUG_LOG: AtomicBool = AtomicBool::new(false);
 // 持有自定义 tokio 运行时，防止其被提前 drop 导致 tauri::async_runtime::set 的 handle 失效。
 static ASYNC_RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
 
-#[cfg(target_os = "macos")]
-const MACOS_AUTOSTART_LABEL: &str = "com.henjicc.sayit.autostart";
-
 #[cfg(debug_assertions)]
 const DEV_SILENT_ENV: &str = "SAYIT_DEV_SILENT";
 /// 供非 KDE Wayland 合成器把全局快捷键直接绑定到 CLI 触发听写。
@@ -143,61 +125,6 @@ fn dev_silent_flag_enabled(value: Option<&str>) -> bool {
         let trimmed = raw.trim();
         trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
     })
-}
-
-#[cfg(target_os = "macos")]
-fn is_macos_app_executable(path: &std::path::Path) -> bool {
-    path.parent().is_some_and(|directory| {
-        directory.file_name().is_some_and(|name| name == "MacOS")
-            && directory.parent().is_some_and(|contents| {
-                contents.file_name().is_some_and(|name| name == "Contents")
-                    && contents
-                        .parent()
-                        .is_some_and(|bundle| bundle.extension().is_some_and(|ext| ext == "app"))
-            })
-    })
-}
-
-#[cfg(target_os = "macos")]
-fn migrate_legacy_macos_autostart(app: &tauri::AppHandle) -> Result<(), String> {
-    // 开发态经 SayItDev.app 启动时也是 .app 包，不能把正式安装版的自启项迁移到开发包。
-    if cfg!(debug_assertions) {
-        return Ok(());
-    }
-    let executable =
-        std::env::current_exe().map_err(|error| format!("定位 macOS 应用程序失败：{error}"))?;
-    if !is_macos_app_executable(&executable) {
-        return Ok(());
-    }
-    let launch_agents = app
-        .path()
-        .home_dir()
-        .map_err(|error| format!("定位 macOS 用户目录失败：{error}"))?
-        .join("Library")
-        .join("LaunchAgents");
-    let current_file = launch_agents.join(format!("{MACOS_AUTOSTART_LABEL}.plist"));
-    let legacy_labels = [app.package_info().name.as_str(), "说吧！"];
-    for legacy_label in legacy_labels {
-        if legacy_label == MACOS_AUTOSTART_LABEL {
-            continue;
-        }
-        let legacy_file = launch_agents.join(format!("{legacy_label}.plist"));
-        if !legacy_file.exists() {
-            continue;
-        }
-        if !current_file.exists() {
-            app.autolaunch()
-                .enable()
-                .map_err(|error| format!("迁移 macOS 开机自启项失败：{error}"))?;
-        }
-        fs::remove_file(&legacy_file).map_err(|error| {
-            format!(
-                "清理旧版 macOS 开机自启项 {} 失败：{error}",
-                legacy_file.display()
-            )
-        })?;
-    }
-    Ok(())
 }
 
 pub fn debug_log_enabled() -> bool {
@@ -242,46 +169,10 @@ macro_rules! dlog {
     }};
 }
 
-/// tauri:dev 经 `scripts/macos-dev-launcher.c` 拉起时，启动器被强制结束后开发版也随之退出，
-/// 否则旧实例会占着单实例锁，重编出的新实例启动后直接把自己转交给它。
-#[cfg(target_os = "macos")]
-fn exit_with_dev_launcher() {
-    if std::env::var_os("SAYIT_DEV_LAUNCHER").is_none() {
-        return;
-    }
-    // 开发版自己重启（app.restart）拉起的新进程不能继承它，否则会把旧实例当成启动器，旧实例一退出就跟着退出。
-    std::env::remove_var("SAYIT_DEV_LAUNCHER");
-    let launcher = std::os::unix::process::parent_id();
-    std::thread::Builder::new()
-        .name("dev-launcher-watch".into())
-        .spawn(move || loop {
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            if std::os::unix::process::parent_id() != launcher {
-                std::process::exit(0);
-            }
-        })
-        .expect("启动开发启动器监视线程失败");
-}
-
 fn main() {
-    #[cfg(windows)]
-    if let Some(code) = ime::installer_windows::handle_cli_subcommand_if_present() {
-        std::process::exit(code);
-    }
-    #[cfg(target_os = "macos")]
-    exit_with_dev_launcher();
-    #[cfg(all(windows, feature = "performance-acceptance"))]
-    application::performance_acceptance::configure_process();
     // 保留 tokio 默认栈，只用自定义 runtime 为工作线程注册可符号化的栈溢出取证。
     // 深度不可控的 QuickJS 有自己的线程边界，不能再靠放大全局 worker 栈兜底。
     let mut runtime_builder = tokio::runtime::Builder::new_multi_thread();
-    #[cfg(windows)]
-    if std::env::var_os("TOKIO_WORKER_THREADS").is_none() {
-        // 音频处理与 QuickJS 有独立工作边界，异步线程不必随桌面逻辑核心数无限增加。
-        // Windows 发布版对照选择 8：取得主要闲置收益，并为并行 I/O 和短计算留出余量。
-        let workers = std::thread::available_parallelism().map_or(1, |count| count.get()).min(8);
-        runtime_builder.worker_threads(workers);
-    }
     let async_runtime = runtime_builder
         .enable_all()
         .thread_name_fn(|| {
@@ -297,28 +188,9 @@ fn main() {
 
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    #[cfg(windows)]
-    {
-        // 追加而不是覆盖：外部（如本地调试需要 --remote-debugging-port 时）
-        // 预先设置的参数必须保留，否则 CDP 等调试通道会被静默抹掉。
-        const REQUIRED_ARGS: &str = "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required";
-        let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
-        let merged = if existing.trim().is_empty() {
-            REQUIRED_ARGS.to_string()
-        } else {
-            format!("{} {}", existing.trim(), REQUIRED_ARGS)
-        };
-        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", merged);
-    }
-
-    // Windows 的听写与字幕快捷键走 hotkey.rs 的低级钩子，智能助手快捷键在所有平台都走这个插件。
     let builder =
         tauri::Builder::default().plugin(tauri_plugin_global_shortcut::Builder::new().build());
     let autostart = tauri_plugin_autostart::Builder::new().args([AUTOSTART_ARG]);
-    // LaunchAgent 的 Label 和 plist 文件名应使用稳定、唯一的反向域名标识，不能跟随
-    // 本地化 productName（当前为“说吧!”）变化。
-    #[cfg(target_os = "macos")]
-    let autostart = autostart.app_name(MACOS_AUTOSTART_LABEL);
 
     let app = builder
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
@@ -351,9 +223,6 @@ fn main() {
         .manage(RuntimeState::default())
         .setup(|app| {
             crate::ocr::ppocr::configure_resources(app.handle())?;
-            #[cfg(feature = "performance-acceptance")]
-            application::performance_acceptance::validate(app.handle())
-                .map_err(std::io::Error::other)?;
             // 必须在任何模块打开状态文件/历史数据库之前执行，否则 Windows 下删除会因文件
             // 被占用而失败；失败不阻断启动。标记已被无条件消费，不会重复清空，所以
             // 未删掉的条目只能靠下面的诊断事件告知用户手动清理——release 是
@@ -376,29 +245,6 @@ fn main() {
                     json!({"message":error}),
                 );
             }
-            #[cfg(target_os = "macos")]
-            if let Err(error) = migrate_legacy_macos_autostart(&app.handle()) {
-                eprintln!("[autostart] {error}");
-            }
-
-            #[cfg(windows)]
-            {
-                let installed_probe = std::env::current_exe()
-                    .ok()
-                    .and_then(|path| path.parent().map(|parent| parent.join("context-probe.exe")));
-                #[cfg(debug_assertions)]
-                let probe_path = installed_probe.filter(|path| path.is_file()).unwrap_or_else(|| {
-                    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                        .join("binaries")
-                        .join("context-probe-x86_64-pc-windows-msvc.exe")
-                });
-                #[cfg(not(debug_assertions))]
-                let probe_path = installed_probe.unwrap_or_else(|| {
-                    std::path::PathBuf::from("context-probe.exe")
-                });
-                active_app_context::configure_native_probe_path(probe_path);
-            }
-            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             providers::local_llm::configure_engine_path(
                 providers::local_llm::bundled_engine_path(),
             );
@@ -487,19 +333,6 @@ fn main() {
             let initial_execution_mode =
                 application::execution_mode::current_mode(&app.state::<RuntimeState>());
             desktop::floating_orb::sync_execution_mode(app.handle(), initial_execution_mode);
-            #[cfg(target_os = "macos")]
-            {
-                static THEME_SYNC_APP: std::sync::OnceLock<tauri::AppHandle> =
-                    std::sync::OnceLock::new();
-                unsafe extern "C" fn on_macos_theme_changed(_context: *mut std::ffi::c_void) {
-                    if let Some(handle) = THEME_SYNC_APP.get() {
-                        desktop::floating_orb::sync_system_glass_windows(handle);
-                    }
-                }
-                let _ = THEME_SYNC_APP.set(app.handle().clone());
-                macos_native::observe_system_theme_changes(on_macos_theme_changed);
-            }
-
             let verbose_logging = app
                 .state::<RuntimeState>()
                 .app_settings
@@ -551,7 +384,6 @@ fn main() {
             // OBS 接入是可选能力；本地端口被占用时不影响既有桌面字幕功能，状态会在前端显示。
             let _ = start_obs_overlay_server(&state);
 
-            #[cfg(target_os = "linux")]
             linux_native::start();
             hotkey::init(app.handle().clone());
             application::dictation::initialize(app.handle().clone());
@@ -656,34 +488,16 @@ fn main() {
                     .map_err(|_| std::io::Error::other("startup lock failed while reading"))?;
                 guard.silent_start
             };
-            #[cfg(feature = "performance-acceptance")]
-            {
-                // 窗口验收不进入首次使用向导：向导会自动验证真实麦克风，污染资源对照。
-                app.state::<RuntimeState>()
-                    .app_settings
-                    .lock()
-                    .map_err(|_| std::io::Error::other("验收配置锁失败"))?
-                    .onboarding_version = 1;
-            }
             #[cfg(debug_assertions)]
             let dev_silent =
                 dev_silent_flag_enabled(std::env::var(DEV_SILENT_ENV).ok().as_deref());
             #[cfg(not(debug_assertions))]
             let dev_silent = false;
-            let start_hidden = cfg!(feature = "performance-acceptance")
-                || dev_silent
-                || should_start_hidden(launched_via_autostart, silent_start);
+            let start_hidden =
+                dev_silent || should_start_hidden(launched_via_autostart, silent_start);
             #[cfg(debug_assertions)]
             if dev_silent {
                 eprintln!("[dev] 静默启动到托盘（设置 {DEV_SILENT_ENV}=0 可恢复启动弹窗）");
-            }
-
-            // macOS 的普通应用即使没有窗口仍会留在 Dock。静默自启的产品语义是只驻留
-            // 状态栏，因此必须在事件循环启动前隐藏 Dock 图标；用户从状态栏重新打开时，
-            // `ensure_main_window` 会恢复 Dock 身份。
-            #[cfg(target_os = "macos")]
-            if start_hidden {
-                app.set_dock_visibility(false);
             }
 
             if app.get_webview_window("main").is_some() {
@@ -700,8 +514,6 @@ fn main() {
             application::dictation::apply_mic_keep_alive(app.handle());
             ime::sync_snippets(&app.state::<RuntimeState>());
             application::updater::schedule_startup_check(app.handle().clone());
-            #[cfg(feature = "performance-acceptance")]
-            application::performance_acceptance::start(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -992,45 +804,8 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
-    #[cfg(target_os = "macos")]
-    {
-        let exit_code = app.run_return(|app, event| match event {
-            tauri::RunEvent::Reopen {
-                has_visible_windows,
-                ..
-            } if !has_visible_windows && !should_suppress_main_reopen(app) => {
-                if let Err(error) = ensure_main_window(app) {
-                    eprintln!("[window] Dock 重开主窗口失败: {error}");
-                }
-            }
-            tauri::RunEvent::Opened { urls } => {
-                match application::plugin_management::queue_provider_plugin_opened_urls(app, &urls)
-                {
-                    Ok(count) if count > 0 => {
-                        if let Err(error) = ensure_main_window(app) {
-                            eprintln!("[window] 打开扩展包时唤起主窗口失败: {error}");
-                        }
-                        let _ = app.emit(
-                            application::plugin_management::PLUGIN_IMPORT_REQUESTED_EVENT,
-                            (),
-                        );
-                    }
-                    Ok(_) => {}
-                    Err(error) => {
-                        eprintln!("[plugin-import] 接收 macOS 文件打开事件失败: {error}")
-                    }
-                }
-            }
-            event => handle_exit_events(app, event),
-        });
-        active_app_context::shutdown();
-        std::process::exit(exit_code);
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        app.run(|app, event| handle_exit_events(app, event));
-        active_app_context::shutdown();
-    }
+    app.run(|app, event| handle_exit_events(app, event));
+    active_app_context::shutdown();
 }
 
 /// 主窗口「关闭即销毁」，原生悬浮窗又不是 Tauri 窗口，关掉主窗口后应用可能一个窗口都不剩，运行时会请求退出
@@ -1041,7 +816,6 @@ fn handle_exit_events(app: &tauri::AppHandle, event: tauri::RunEvent) {
         tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
         tauri::RunEvent::Exit => {
             desktop::restore_system_mute_if_active();
-            #[cfg(target_os = "linux")]
             linux_native::shutdown();
             desktop::spout_subtitle::shutdown();
             ime::shutdown(app);
@@ -1062,9 +836,6 @@ mod tests {
     #[cfg(debug_assertions)]
     use super::dev_silent_flag_enabled;
 
-    #[cfg(target_os = "macos")]
-    use super::is_macos_app_executable;
-
     #[test]
     fn silent_start_only_hides_an_autostart_launch() {
         assert!(should_start_hidden(true, true));
@@ -1083,14 +854,4 @@ mod tests {
         assert!(!dev_silent_flag_enabled(None));
     }
 
-    #[test]
-    #[cfg(target_os = "macos")]
-    fn autostart_migration_only_touches_packaged_apps() {
-        assert!(is_macos_app_executable(std::path::Path::new(
-            "/Applications/说吧!.app/Contents/MacOS/say-it"
-        )));
-        assert!(!is_macos_app_executable(std::path::Path::new(
-            "/workspace/src-tauri/target/debug/say-it"
-        )));
-    }
 }

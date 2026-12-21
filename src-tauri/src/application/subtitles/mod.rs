@@ -2256,7 +2256,6 @@ mod tests {
             serde_json::from_value(json!({ "outputMode": "spout2" })).unwrap();
         #[cfg(windows)]
         assert_eq!(spout.effective_output_mode(), SubtitleOutputMode::Spout2);
-        #[cfg(not(windows))]
         assert_eq!(spout.effective_output_mode(), SubtitleOutputMode::Desktop);
     }
 

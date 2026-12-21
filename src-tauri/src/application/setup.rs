@@ -107,7 +107,6 @@ fn microphone_check() -> SetupCheckResult {
                     Some("privacy:microphone"),
                 );
             }
-            #[cfg(not(target_os = "macos"))]
             check("microphone", "ready", title, ready, None)
         }
         Ok(_) => check(
@@ -174,7 +173,6 @@ fn permission_check(app: &AppHandle) -> SetupCheckResult {
             None,
         )
     }
-    #[cfg(target_os = "linux")]
     {
         let _ = app;
         check(
@@ -286,18 +284,8 @@ fn provider_check(state: &RuntimeState) -> SetupCheckResult {
                             .capabilities
                             .iter()
                             .any(|capability| capability == "asr")
-                        && (profile.kind != crate::providers::apple_speech::PROVIDER_KIND
-                            || crate::providers::apple_speech::runtime_available())
                 })
                 .fold((0usize, 0usize), |(ready, incomplete), profile| {
-                    if profile.kind == crate::providers::apple_speech::PROVIDER_KIND {
-                        let status = crate::providers::apple_speech::status();
-                        return if status.available {
-                            (ready + 1, incomplete)
-                        } else {
-                            (ready, incomplete + 1)
-                        };
-                    }
                     let requires_key = profile.auth_kind == "api-key";
                     let has_key =
                         crate::providers::credential_store::key_for_profile(profile, "apiKey")
@@ -391,7 +379,6 @@ fn collect(app: &AppHandle, state: &RuntimeState) -> Vec<SetupCheckResult> {
     let mut checks = vec![microphone_check()];
     // Windows 基础听写没有需要用户处理的授权步骤，不在首次引导里展示一条
     // “已通过”的技术性权限检查。macOS 和尚未正式支持的平台仍保留检查。
-    #[cfg(not(windows))]
     checks.push(permission_check(app));
     #[cfg(windows)]
     let _ = app;
@@ -616,7 +603,6 @@ fn hardware_probe() -> HardwareProbe {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn hardware_probe() -> HardwareProbe {
     fn memory_kb(key: &str) -> Option<u64> {
         let text = std::fs::read_to_string("/proc/meminfo").ok()?;

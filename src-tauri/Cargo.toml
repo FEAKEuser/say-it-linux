@@ -10,10 +10,10 @@ resolver = "2"
 [package]
 name = "say-it"
 version = "2.2.10"
-description = "说吧!"
-authors = ["痕继痕迹"]
+description = "SayIt Linux（说吧! Linux 适配版）"
+authors = ["痕继痕迹", "FEAKEuser"]
 license = "GPL-3.0-only"
-repository = "https://github.com/henjicc/say-it"
+repository = "https://github.com/FEAKEuser/say-it-linux"
 edition = "2021"
 default-run = "say-it"
 autobins = false
@@ -32,7 +32,6 @@ name = "sayit-mcp"
 path = "src/bin/sayit_mcp.rs"
 
 [build-dependencies]
-cc = "1"
 tauri-build = { version = "2.0.1", features = [] }
 
 [patch.crates-io]
@@ -60,7 +59,7 @@ sherpa-onnx = { version = "1.13.5", default-features = false, features = ["share
 # build.rs 要读取它复制到 profile 输出目录的运行库。
 sherpa-onnx-sys = { version = "1.13.5", default-features = false, features = ["shared"] }
 rustls = { version = "0.23.37", default-features = false, features = ["ring", "std", "tls12"] }
-tauri = { version = "2.10.3", features = ["tray-icon", "image-png", "protocol-asset", "macos-private-api"] }
+tauri = { version = "2.10.3", features = ["tray-icon", "image-png", "protocol-asset"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
@@ -71,7 +70,6 @@ tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-native-roots"]
 url = "2.5.7"
 uuid = { version = "1.18.1", features = ["v4"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "gzip", "json", "stream", "http2", "multipart", "system-proxy", "socks"] }
-arboard = { version = "3", default-features = false }
 cpal = "0.15"
 nnnoiseless = { version = "0.5", default-features = false }
 ebur128 = "0.1"
@@ -88,95 +86,58 @@ hmac = "0.12"
 rand = "0.9"
 zeroize = "1"
 tauri-plugin-global-shortcut = "2"
-window-vibrancy = "0.6"
 sayit-overlay-core = { path = "crates/overlay-core" }
 
-[target.'cfg(windows)'.dependencies]
-enigo = "0.3"
-# 水杉与语音识别共用随应用发布的 ONNX Runtime，动态加载避免另链一套运行库。
-msime-onnx-rerank = { git = "https://github.com/metasequoiaime/msime.git", rev = "50c81f42c339d28bc2f47d1926c8e85ee04f6f06", features = ["runtime"] }
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-24"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
-ocr-rs = { version = "=2.3.2", default-features = false, features = ["mnn-static"] }
-windows = { version = "0.58", features = [
-    "Win32_Foundation",
-    "Win32_Globalization",
-    "Win32_Graphics_Dwm",
-    "Win32_Graphics_Gdi",
-    "Win32_Graphics_Direct2D",
-    "Win32_Graphics_Direct2D_Common",
-    "Win32_Graphics_Direct3D",
-    "Win32_Graphics_Direct3D11",
-    "Win32_Graphics_DirectComposition",
-    "Win32_Graphics_DirectWrite",
-    "Win32_Graphics_Dxgi",
-    "Win32_Graphics_Dxgi_Common",
-    "Win32_System_SystemInformation",
-    "Win32_UI_HiDpi",
-    "Win32_System_Threading",
-    "Win32_System_LibraryLoader",
-    "Win32_System_Pipes",
-    "Win32_System_Com",
-    "Win32_System_Com_StructuredStorage",
-    "Win32_System_Ole",
-    "Win32_System_DataExchange",
-    "Win32_System_Memory",
-    "Win32_Media_Audio",
-    "Win32_Media_Audio_Endpoints",
-    "Win32_UI_Accessibility",
-    "Win32_UI_Input",
-    "Win32_UI_Input_Ime",
-    "Win32_UI_WindowsAndMessaging",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_Storage_FileSystem",
-    "Win32_Security",
-    "Win32_Security_Authorization",
-    # SHELLEXECUTEINFOW.hkeyClass 需要 HKEY 定义，windows 0.58 要求此特性才能导出 ShellExecuteExW。
-    "Win32_System_Registry",
-    "Win32_System_RemoteDesktop",
-    "Win32_UI_Shell",
-    "Foundation_Numerics",
-] }
-winreg = "0.52"
-# 后端按运行时可加载模块发布：各档 CPU 指令集与 Vulkan 各一个 DLL，由 transcribe.dll 按本机挑选。
-transcribe-cpp = { version = "0.6.0", default-features = false, features = ["vulkan", "dynamic-backends"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-enigo = "0.3"
-image = { version = "0.25", default-features = false, features = ["png"] }
-ocr-rs = { version = "=2.3.2", default-features = false }
-sayit-overlay-macos = { path = "crates/overlay-macos" }
-transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2"
+[dependencies.libc]
+version = "0.2"
 # X11 后端用纯 Rust 的 x11rb，不依赖系统的 libxdo；Wayland 输入走 linux_native 模块的原生协议。
-enigo = { version = "0.3", default-features = false, features = ["x11rb"] }
-arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
-ocr-rs = { version = "=2.3.2", default-features = false }
-# Linux 与 Windows/macOS 对齐：有 Vulkan 设备时 transcribe.cpp 走 GPU，无设备自动回退 CPU。
-transcribe-cpp = { version = "0.6.0", default-features = false, features = ["vulkan"] }
-sayit-overlay-linux = { path = "crates/overlay-linux" }
-x11rb = { version = "0.13", features = ["xinput"] }
-zbus = "5"
+[dependencies.enigo]
+version = "0.3"
+default-features = false
+features = ["x11rb"]
+[dependencies.arboard]
+version = "3"
+default-features = false
+features = ["wayland-data-control"]
+[dependencies.image]
+version = "0.25"
+default-features = false
+features = ["png"]
+[dependencies.ocr-rs]
+version = "=2.3.2"
+default-features = false
+# 有 Vulkan 设备时 transcribe.cpp 走 GPU，无设备自动回退 CPU。
+[dependencies.transcribe-cpp]
+version = "0.6.0"
+default-features = false
+features = ["vulkan"]
+[dependencies.sayit-overlay-linux]
+path = "crates/overlay-linux"
+[dependencies.x11rb]
+version = "0.13"
+features = ["xinput"]
+[dependencies.zbus]
+version = "5"
 # wayland-scanner 展开的协议代码引用 wayland-backend，需要保持直接依赖。
-wayland-backend = "0.3"
-wayland-client = "0.31"
-wayland-protocols-wlr = { version = "0.3", features = ["client"] }
-wayland-scanner = "0.31"
+[dependencies.wayland-backend]
+version = "0.3"
+[dependencies.wayland-client]
+version = "0.31"
+[dependencies.wayland-protocols-wlr]
+version = "0.3"
+features = ["client"]
+[dependencies.wayland-scanner]
+version = "0.31"
 
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 model-pack-builder = []
-performance-acceptance = []
+
 
 [dev-dependencies]
 ogg = "0.8.0"
 
-# 保留开发态栈回溯所需的调试信息，同时避免 macOS 默认的 unpacked
-# 模式为每个编译单元长期累积大量独立对象文件。
 [profile.dev]
 debug = 1
 split-debuginfo = "packed"
@@ -185,11 +146,6 @@ split-debuginfo = "packed"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
-
-# 新版 macOS 工具链在部署版本低于本机系统时，剥离调试信息后的过程宏 dylib 无法加载
-#（dyld 报 mis-aligned LINKEDIT string pool）。过程宏与构建脚本只在编译期运行，不剥离也不进安装包。
-[profile.release.build-override]
-strip = false
 
 [profile.dev.package.nnnoiseless]
 opt-level = 3
@@ -215,7 +171,7 @@ opt-level = 3
 [profile.dev.package.sayit-overlay-core]
 opt-level = 3
 
-# TSF 的同步击键有严格时限，开发版也需要优化水杉的词格搜索。
+# 输入法词格搜索对击键延迟敏感，开发版也保持优化。
 [profile.dev.package.msime-engine]
 opt-level = 3
 

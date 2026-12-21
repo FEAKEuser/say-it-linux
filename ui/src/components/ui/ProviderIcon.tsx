@@ -38,12 +38,10 @@ export function isLocalProviderTarget(target?: ProviderIconTarget | null): boole
     return normalized === "local"
       || normalized.startsWith("local-")
       || normalized.startsWith("model-pack:")
-      || normalized === "apple"
-      || normalized === "apple-speech"
       || normalized === "sensevoice";
   }
   const kind = target.kind?.trim().toLowerCase() ?? "";
-  if (kind.startsWith("model-pack:") || kind.startsWith("polish:local") || kind === "apple-speech" || kind === "local-ppocr") {
+  if (kind.startsWith("model-pack:") || kind.startsWith("polish:local") || kind === "local-ppocr") {
     return true;
   }
   return isLocalProviderTarget(target.providerId) || isLocalProviderTarget(target.id);

@@ -12,9 +12,7 @@ const BUILTIN_PROVIDER_NAMES: Record<string, LocalizedTriple> = {
   volcengine: { "zh-Hans": "火山引擎", "zh-Hant": "火山引擎", en: "Volcengine" },
   siliconflow: { "zh-Hans": "硅基流动", "zh-Hant": "矽基流動", en: "SiliconFlow" },
   "llm-groq": { "zh-Hans": "Groq", "zh-Hant": "Groq", en: "Groq" },
-  "system-ocr": { "zh-Hans": "macOS 系统 OCR", "zh-Hant": "macOS 系統 OCR", en: "macOS System OCR" },
   "local-ppocr": { "zh-Hans": "内置 PP-OCRv6 Tiny", "zh-Hant": "內建 PP-OCRv6 Tiny", en: "Built-in PP-OCRv6 Tiny" },
-  "apple-speech": { "zh-Hans": "Apple 系统本地识别", "zh-Hant": "Apple 系統本機辨識", en: "Apple On-Device Speech" },
   "local-qwen3-asr-0.6b": { "zh-Hans": "本地 Qwen3-ASR-0.6B", "zh-Hant": "本機 Qwen3-ASR-0.6B", en: "Local Qwen3-ASR-0.6B" },
   "local-qwen3-asr-1.7b": { "zh-Hans": "本地 Qwen3-ASR-1.7B", "zh-Hant": "本機 Qwen3-ASR-1.7B", en: "Local Qwen3-ASR-1.7B" },
   "local-cohere-transcribe-03-2026": { "zh-Hans": "本地 Cohere Transcribe", "zh-Hant": "本機 Cohere Transcribe", en: "Local Cohere Transcribe" },
@@ -38,9 +36,7 @@ const PROVIDER_CONFIG_FIELD_LABELS: Record<string, LocalizedTriple> = {
 };
 
 const BUILTIN_MODEL_LABELS: Record<string, LocalizedTriple> = {
-  "apple-speech-transcriber-live": { "zh-Hans": "Apple 系统本地识别", "zh-Hant": "Apple 系統本機辨識", en: "Apple On-Device Speech" },
   "local-ppocr-v6-tiny": { "zh-Hans": "PP-OCRv6 Tiny（内置）", "zh-Hant": "PP-OCRv6 Tiny（內建）", en: "PP-OCRv6 Tiny (Built-in)" },
-  "system-ocr": { "zh-Hans": "macOS 系统 OCR", "zh-Hant": "macOS 系統 OCR", en: "macOS System OCR" },
 };
 
 export function localizeProviderName(id: string, fallback: string, locale: Locale = getLocale()): string {

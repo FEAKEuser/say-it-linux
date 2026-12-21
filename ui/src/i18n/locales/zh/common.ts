@@ -1,6 +1,6 @@
 export const zhCommon = {
-  "common.brand": "说吧!",
-  "common.brandFull": "说吧！",
+  "common.brand": "说吧! Linux",
+  "common.brandFull": "说吧! Linux",
   "common.language": "界面语言",
   "common.language.system": "跟随系统",
   "common.language.zhHans": "简体中文",

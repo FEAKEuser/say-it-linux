@@ -36,7 +36,6 @@ const DEFAULT_INDICATOR_HEIGHT: f64 = 188.0;
 // 保持在 Dock 或屏幕底边上方约 12px，而不是重复叠加两份间距。
 #[cfg(target_os = "macos")]
 pub(crate) const DICTATION_INDICATOR_OFFSET_Y: f64 = -12.0;
-#[cfg(not(target_os = "macos"))]
 pub(crate) const DICTATION_INDICATOR_OFFSET_Y: f64 = 36.0;
 
 fn fallback_indicator_position(
@@ -174,7 +173,6 @@ pub(crate) fn ensure_indicator_window(
 }
 
 pub(crate) fn raise_indicator_window(window: &tauri::WebviewWindow) {
-    #[cfg(not(target_os = "macos"))]
     let _ = window.set_always_on_top(true);
     #[cfg(target_os = "macos")]
     if let Ok(ns_window) = window.ns_window() {
@@ -362,7 +360,6 @@ pub(crate) fn set_indicator_state(app: tauri::AppHandle, state: String) -> Resul
                     let _ = crate::desktop::set_ignore_cursor_events(&window, true);
                     #[cfg(windows)]
                     let _ = window.destroy();
-                    #[cfg(not(windows))]
                     window
                         .hide()
                         .map_err(|error| format!("隐藏指示器窗口失败: {error}"))?;
@@ -385,7 +382,6 @@ fn set_indicator_state_webview(app: &tauri::AppHandle, state: &str) -> Result<()
             let _ = crate::desktop::set_ignore_cursor_events(&window, true);
             #[cfg(windows)]
             let _ = window.destroy();
-            #[cfg(not(windows))]
             window
                 .hide()
                 .map_err(|error| format!("隐藏指示器窗口失败: {error}"))?;

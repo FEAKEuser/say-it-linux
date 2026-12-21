@@ -92,7 +92,6 @@ pub(crate) fn native_subtitle_reference_size() -> Option<(f64, f64)> {
     {
         sayit_overlay_macos::reference_size()
     }
-    #[cfg(target_os = "linux")]
     {
         sayit_overlay_linux::reference_size()
     }

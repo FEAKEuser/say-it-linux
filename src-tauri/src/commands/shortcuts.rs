@@ -421,7 +421,6 @@ pub(crate) fn validate_shortcut_settings(
     subtitle: &SubtitleShortcutSettings,
     state: &RuntimeState,
 ) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
     if dictation.key_code.trim().eq_ignore_ascii_case("CapsLock") {
         return Err(crate::i18n::tr3(
             "Linux 下 Caps Lock 是系统大写锁定键，不能作为全局快捷键，请改用带 Ctrl/Alt 的组合键（如 Ctrl+Shift+Space）",
@@ -698,7 +697,6 @@ fn validate_reserved_shortcut(vk: u16, mods: u8, owner: &str) -> Result<(), Stri
             crate::i18n::Locale::ZhHans => format!("{owner}不能将 Caps Lock 同时作为修饰键和主键"),
         });
     }
-    #[cfg(not(windows))]
     if (mods & hotkey::MOD_CAPSLOCK) != 0 {
         return Err(match crate::i18n::current() {
             crate::i18n::Locale::En => format!("{owner} uses Caps Lock modifier chords which are currently supported on Windows only"),

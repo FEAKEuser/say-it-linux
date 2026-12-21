@@ -476,7 +476,6 @@ pub(crate) fn default_key_code() -> String {
     }
     // Linux 桌面（KDE Wayland/KGlobalAccel）无法把纯 CapsLock 当全局快捷键，
     // 按下会直接切换大写锁定；默认用不与 fcitx5/Rime 冲突的组合键。
-    #[cfg(target_os = "linux")]
     {
         "Space".to_string()
     }
@@ -492,7 +491,6 @@ fn default_linux_primary_modifier() -> bool {
 
 /// Linux 上 CapsLock 是系统大写锁定键，不能直接作为全局快捷键；
 /// 清理已保存的 CapsLock 绑定，主听写快捷键的纯 CapsLock 迁移到平台默认组合键。
-#[cfg(target_os = "linux")]
 pub(crate) fn migrate_linux_shortcuts(
     dictation: &mut DictationSettings,
     subtitle: &mut SubtitleShortcutSettings,
@@ -905,7 +903,6 @@ mod dictation_settings_tests {
             assert_eq!(settings.key_code, "Fn");
             assert!(!settings.ctrl && !settings.shift);
         }
-        #[cfg(target_os = "linux")]
         {
             assert_eq!(settings.key_code, "Space");
             assert!(settings.ctrl && settings.shift);
@@ -918,7 +915,6 @@ mod dictation_settings_tests {
         assert!(!settings.alt && !settings.meta);
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn capslock_dictation_shortcut_migrates_to_platform_combo() {
         let mut settings = DictationSettings {

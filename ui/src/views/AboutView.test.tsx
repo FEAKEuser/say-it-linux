@@ -53,20 +53,20 @@ describe("关于", () => {
     render(<AboutDialog open onClose={() => {}} />);
 
     await waitFor(() =>
-      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("说吧!"),
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("说吧! Linux"),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "henjicc/say-it" }));
+    fireEvent.click(screen.getByRole("button", { name: "FEAKEuser/say-it-linux" }));
     await waitFor(() =>
       expect(cmd).toHaveBeenCalledWith("openExternalLink", {
-        url: "https://github.com/henjicc/say-it",
+        url: "https://github.com/FEAKEuser/say-it-linux",
       }),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "GPL-3.0" }));
     await waitFor(() =>
       expect(cmd).toHaveBeenCalledWith("openExternalLink", {
-        url: "https://github.com/henjicc/say-it/blob/main/LICENSE",
+        url: "https://github.com/FEAKEuser/say-it-linux/blob/main/LICENSE",
       }),
     );
   });
@@ -105,9 +105,9 @@ describe("关于", () => {
     });
     render(<AboutInfoSection />);
 
-    await waitFor(() => expect(screen.getByText("说吧!")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("说吧! Linux")).toBeTruthy());
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("button", { name: "henjicc/say-it" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "FEAKEuser/say-it-linux" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "复制摘要" }));
     await waitFor(() => expect(copyText).toHaveBeenCalledWith("### SayIt 诊断摘要"));

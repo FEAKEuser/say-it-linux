@@ -1,6 +1,5 @@
 use crate::commands::common::provider_settings_response;
 use crate::persistence::save_persisted_state_with_overrides;
-use crate::providers::apple_speech::PROVIDER_ID as APPLE_SPEECH_PROVIDER_ID;
 use crate::providers::credential_store::{key_for_profile, CredentialStoreHandle};
 use crate::providers::plugin::PluginRegistry;
 use crate::providers::{
@@ -204,8 +203,6 @@ fn set_opt_string(map: &mut Map<String, Value>, key: &str, value: Option<&str>) 
 
 fn is_local_provider_profile(profile: &ProviderProfile) -> bool {
     profile.kind.starts_with("model-pack:")
-        || profile.kind == APPLE_SPEECH_PROVIDER_ID
-        || profile.kind == crate::providers::apple_speech::PROVIDER_KIND
         || profile.kind == SYSTEM_OCR_PROVIDER_ID
         || profile.kind == PPOCR_PROVIDER_ID
         || profile.capabilities.iter().any(|cap| cap == "polish")
@@ -372,10 +369,7 @@ fn pick_local_polish_provider(
 }
 
 fn is_ready_local_ocr_model(model_id: &str) -> bool {
-    let normalized = model_id.trim();
-    normalized == PPOCR_MODEL_ID
-        || (cfg!(target_os = "macos")
-            && matches!(normalized, "system-ocr" | "system" | "builtin-apple-vision"))
+    model_id.trim() == PPOCR_MODEL_ID
 }
 
 fn is_ready_cloud_asr_model(
@@ -390,7 +384,7 @@ fn is_ready_cloud_asr_model(
         return false;
     }
     if let Some(info) = registry::model_info(model_id) {
-        if info.provider_id == APPLE_SPEECH_PROVIDER_ID || !info.scenes.iter().any(|s| s == scene) {
+        if !info.scenes.iter().any(|s| s == scene) {
             return false;
         }
         let pid = resolve_catalog_provider_id(providers, &info.provider_id);
@@ -428,7 +422,7 @@ fn pick_cloud_asr_model(
     }
     let mut candidates: Vec<(bool, bool, String)> = Vec::new();
     for info in registry::models() {
-        if info.provider_id == APPLE_SPEECH_PROVIDER_ID || !info.scenes.iter().any(|s| s == scene) {
+        if !info.scenes.iter().any(|s| s == scene) {
             continue;
         }
         let pid = resolve_catalog_provider_id(providers, &info.provider_id);
@@ -1473,7 +1467,6 @@ mod tests {
             ExecutionMode::Local,
         );
         assert!(warnings.missing_local_llm);
-        #[cfg(not(target_os = "macos"))]
         assert!(warnings.missing_local_asr);
         assert_eq!(
             prefs_from_value(&settings.execution_mode_prefs).mode,

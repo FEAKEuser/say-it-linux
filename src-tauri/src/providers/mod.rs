@@ -3,7 +3,6 @@ use serde_json::{json, Value};
 
 pub mod acp;
 pub mod alibabacloud;
-pub mod apple_speech;
 pub mod browser_session_capture;
 pub mod capabilities;
 pub mod credential_store;
@@ -516,21 +515,6 @@ pub fn ppocr_profile() -> ProviderProfile {
     }
 }
 
-pub fn apple_speech_profile() -> ProviderProfile {
-    ProviderProfile {
-        keep_loaded: false,
-        id: apple_speech::PROVIDER_ID.to_string(),
-        kind: apple_speech::PROVIDER_KIND.to_string(),
-        display_name: "Apple 系统本地识别".to_string(),
-        auth_kind: "none".to_string(),
-        capabilities: vec!["asr".to_string()],
-        enabled: true,
-        config: json!({}),
-        config_fields: vec![],
-        actions: vec![],
-    }
-}
-
 pub fn find_profile<'a>(settings: &'a ProviderSettings, id: &str) -> Option<&'a ProviderProfile> {
     settings.profiles.iter().find(|profile| profile.id == id)
 }
@@ -605,10 +589,7 @@ pub fn builtin_profiles() -> Vec<ProviderProfile> {
         volcengine_profile(),
         siliconflow_profile(),
         groq_llm_profile(),
-        #[cfg(target_os = "macos")]
-        system_ocr_profile(),
         ppocr_profile(),
-        apple_speech_profile(),
     ]
 }
 
@@ -1039,7 +1020,7 @@ mod tests {
     fn provider_id_duplicates_keep_first_profile_config_and_valid_defaults() {
         let settings: ProviderSettings =
             serde_json::from_str(include_str!("fixtures/duplicate-profiles.json")).unwrap();
-        assert_eq!(settings.profiles.len(), 11);
+        assert_eq!(settings.profiles.len(), 10);
         let expected_defaults = serde_json::to_value(&settings.defaults).unwrap();
         let expected_local = serde_json::to_value(settings.profiles.last().unwrap()).unwrap();
         let normalized = normalize_settings(settings);
@@ -1055,11 +1036,8 @@ mod tests {
                 "volcengine",
                 "siliconflow",
                 "llm-groq",
-                "apple-speech",
                 "local-ppocr",
-                "local-funasr-nano",
-                #[cfg(target_os = "macos")]
-                "system-ocr"
+                "local-funasr-nano"
             ]
         );
         let first = find_profile(&normalized, BAILIAN_PROVIDER_ID).unwrap();
@@ -1148,16 +1126,6 @@ mod tests {
             normalize_settings(normalized).defaults.ocr,
             PPOCR_PROVIDER_ID
         );
-    }
-
-    #[test]
-    fn apple_speech_uses_system_managed_assets_without_manual_configuration() {
-        let profile = apple_speech_profile();
-        assert_eq!(profile.kind, "builtin-macos-speech");
-        assert_eq!(profile.display_name, "Apple 系统本地识别");
-        assert_eq!(profile.auth_kind, "none");
-        assert!(profile.config_fields.is_empty());
-        assert!(profile.actions.is_empty());
     }
 
     #[test]
@@ -1608,21 +1576,6 @@ mod tests {
         let transcription = &find_profile(&normalized, BAILIAN_PROVIDER_ID).unwrap().config["transcription"];
         assert_eq!(transcription["model"], "qwen-audio-3.1-asr-flash-filetrans");
         assert_eq!(transcription["diarizationEnabled"], true);
-    }
-
-    #[test]
-    fn normalize_settings_removes_stale_builtin_actions() {
-        let mut settings = ProviderSettings::default();
-        let profile = settings
-            .profiles
-            .iter_mut()
-            .find(|profile| profile.id == apple_speech::PROVIDER_ID)
-            .unwrap();
-        profile.actions = vec!["prepareAppleSpeech".to_string()];
-
-        let normalized = normalize_settings(settings);
-        let profile = find_profile(&normalized, apple_speech::PROVIDER_ID).unwrap();
-        assert!(profile.actions.is_empty());
     }
 
     #[test]

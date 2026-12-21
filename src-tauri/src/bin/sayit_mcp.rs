@@ -71,7 +71,6 @@ fn default_app_data_dir() -> Option<PathBuf> {
             .map(PathBuf::from)
             .map(|dir| dir.join("Library").join("Application Support").join("com.henjicc.sayit"))
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
     {
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)

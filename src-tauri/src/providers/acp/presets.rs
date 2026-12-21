@@ -190,7 +190,6 @@ pub fn resolve_executable(name: &str) -> Option<PathBuf> {
             trimmed.to_string(),
         ]
     };
-    #[cfg(not(windows))]
     let candidates: Vec<String> = vec![trimmed.to_string()];
 
     for dir in dirs {
@@ -619,7 +618,6 @@ pub fn launch_acp_login(profile: &ProviderProfile) -> Result<String, String> {
         .into())
     }
 
-    #[cfg(target_os = "linux")]
     {
         let joined_path = std::env::join_paths(augmented_path_entries())
             .ok()

@@ -1,5 +1,3 @@
-#[cfg(target_os = "macos")]
-mod apple_session;
 mod local_session;
 mod plugin_session;
 mod sdk_session;
@@ -67,22 +65,6 @@ pub(crate) async fn prepare_asr_stream_inner(
         }
     };
     let profile = provider_profile_for_execution(&state, &provider_id)?;
-    if profile.kind == crate::providers::apple_speech::PROVIDER_KIND {
-        let model = model_override
-            .filter(|model| !model.trim().is_empty())
-            .ok_or_else(|| "Apple 本地语音识别必须指定模型".to_string())?;
-        #[cfg(target_os = "macos")]
-        return apple_session::start_apple_speech_stream(
-            app,
-            state,
-            model,
-            sample_rate.unwrap_or(48_000),
-            params,
-        )
-        .await;
-        #[cfg(not(target_os = "macos"))]
-        return Err("Apple 系统本地识别仅支持 macOS".into());
-    }
     let local_model = model_override.as_deref().and_then(|model| {
         state
             .plugin_registry

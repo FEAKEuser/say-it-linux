@@ -2,7 +2,6 @@ import { Suspense, lazy, useEffect, useLayoutEffect, useState } from "react";
 import { Titlebar } from "@/components/shell/Titlebar";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { PageErrorBoundary } from "@/components/shell/PageErrorBoundary";
-import { MacPermissionBanner } from "@/components/shell/MacPermissionBanner";
 import { useUiStore, type ViewKey } from "@/store/useUiStore";
 import { applyExternalDictPrefs, type DictPrefs } from "@/store/useDictPrefs";
 import { applyExternalSubtitlePrefs, type SubtitlePrefs } from "@/store/useSubtitleStore";
@@ -32,8 +31,6 @@ import { useLayoutMode } from "@/hooks/useLayoutMode";
 import { UpdateFloatingCard } from "@/components/UpdateFloatingCard";
 import { PluginDropInstaller } from "@/components/PluginDropInstaller";
 import { ShortcutConflictDialog } from "@/features/hotkeys/ShortcutConflictDialog";
-import { isMacOS } from "@/lib/platform";
-import { retainImeEventSubscription, useImeStore } from "@/store/useImeStore";
 import { subscribeUpdaterEvents, useUpdaterStore } from "@/store/useUpdaterStore";
 import { useLocalModels } from "@/features/models/localModels";
 
@@ -116,11 +113,9 @@ export default function App() {
   // 首次启动必须走完引导；从设置页重新运行的可以随时关闭。
   const [setup, setSetup] = useState<"closed" | "required" | "optional">("closed");
   const [initError, setInitError] = useState("");
-  const [macBannerVisible, setMacBannerVisible] = useState(false);
 
   const bridgeReady = useTauriBridge();
   const layoutMode = useUiStore((s) => s.layoutMode);
-  const macPro = isMacOS && layoutMode === "pro";
   useLayoutMode();
 
   const activeSimpleView = resolveSimpleView(view);
@@ -250,13 +245,8 @@ export default function App() {
     register(on<LocaleChangedPayload>(EVT.localeChanged, applyLiveLocaleChange));
     register(subscribeUpdaterEvents());
     void useUpdaterStore.getState().refresh();
-    const releaseIme = isMacOS ? () => {} : retainImeEventSubscription();
-    if (!isMacOS) {
-      void useImeStore.getState().refresh({ silent: true });
-    }
     return () => {
       active = false;
-      releaseIme();
       unlisteners.forEach((unlisten) => unlisten());
     };
   }, [setView]);
@@ -264,7 +254,7 @@ export default function App() {
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--color-bg-sidebar)] text-[var(--color-fg)]">
       {!settingsReady ? null : <>
-      {!macPro && <Titlebar onboardingOpen={setup !== "closed"} />}
+      <Titlebar onboardingOpen={setup !== "closed"} />
       {initError && (
         <div
           role="alert"
@@ -283,15 +273,9 @@ export default function App() {
       <div className="relative flex min-h-0 flex-1">
         {layoutMode === "pro" && <Sidebar />}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--color-bg)]">
-          <MacPermissionBanner
-            suppressed={setup !== "closed"}
-            macPro={macPro}
-            onVisibleChange={setMacBannerVisible}
-          />
           <div className={cn(
             "relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-[var(--color-bg)]",
             layoutMode === "simple" && "flex-col",
-            macPro && macBannerVisible && "[&_.window-drag-strip]:hidden",
           )}>
             {layoutMode === "pro" ? (
               <CrossSlide

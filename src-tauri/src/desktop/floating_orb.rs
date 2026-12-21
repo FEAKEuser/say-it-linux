@@ -9,7 +9,6 @@ use sayit_overlay_core::geom::PxRect;
 use sayit_overlay_core::look::Look;
 use sayit_overlay_core::orb::OrbExecutionMode;
 use sayit_overlay_core::orb_menu::{self, OrbMenuView};
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 use sayit_overlay_core::look::{Theme, Tone};
 use std::sync::atomic::Ordering;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -64,7 +63,6 @@ fn normalized_orb_opacity(opacity: u8) -> u8 {
     opacity.clamp(ORB_OPACITY_MIN, ORB_OPACITY_MAX)
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 fn system_is_dark() -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -77,7 +75,6 @@ fn system_is_dark() -> bool {
             .and_then(|key| key.get_value::<u32, _>("AppsUseLightTheme"))
             .is_ok_and(|value| value == 0)
     }
-    #[cfg(target_os = "linux")]
     {
         // xdg-desktop-portal 外观设置：0 未指定、1 深色、2 浅色。
         fn portal_color_scheme() -> Option<u32> {
@@ -109,7 +106,6 @@ fn system_is_dark() -> bool {
     }
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 fn rgb_is_light(rgb: [u8; 3]) -> bool {
     let channel = |c: u8| {
         let v = f64::from(c) / 255.0;
@@ -125,7 +121,6 @@ fn rgb_is_light(rgb: [u8; 3]) -> bool {
     black_contrast >= white_contrast
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 fn theme_from_json_with_system_dark(value: &serde_json::Value, system_dark: bool) -> Theme {
     let raw_tone = value.get("tone").and_then(Value::as_str);
     let follow_system = raw_tone == Some("system");
@@ -168,7 +163,6 @@ fn theme_from_json_with_system_dark(value: &serde_json::Value, system_dark: bool
     }
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
 fn theme_from_json(value: &serde_json::Value) -> Theme {
     theme_from_json_with_system_dark(value, system_is_dark())
 }
@@ -293,7 +287,6 @@ fn current_settings(app: &tauri::AppHandle) -> FloatingOrbSettings {
         .unwrap_or_default()
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn css_native_look(theme: Theme, settings: &FloatingOrbSettings) -> Look {
     use sayit_overlay_core::look::{Glass, GlassMaterial, Profile};
     Look {
@@ -313,7 +306,6 @@ fn css_native_look(theme: Theme, settings: &FloatingOrbSettings) -> Look {
 }
 
 pub(crate) fn native_look(app: &tauri::AppHandle) -> Look {
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     let theme = app
         .state::<RuntimeState>()
         .app_settings
@@ -324,7 +316,6 @@ pub(crate) fn native_look(app: &tauri::AppHandle) -> Look {
     {
         css_native_look(theme, &current_settings(app))
     }
-    #[cfg(target_os = "linux")]
     {
         // Linux 原生宿主没有合成器毛玻璃，沿用 CSS 配色但不启用玻璃效果。
         let mut look = css_native_look(theme, &current_settings(app));
@@ -402,7 +393,6 @@ fn apply_native_glass(
             }
         }
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = (window, enabled, radius, material, tint);
 }
 
@@ -764,7 +754,6 @@ pub(crate) fn should_suppress_main_reopen(app: &tauri::AppHandle) -> bool {
     let cursor_over_orb = is_cursor_over_floating_orb(app);
     #[cfg(target_os = "macos")]
     let pointer_over_dock = crate::macos_native::pointer_is_over_dock();
-    #[cfg(not(target_os = "macos"))]
     let pointer_over_dock = false;
     let deadline_ms = app
         .state::<RuntimeState>()
@@ -790,7 +779,6 @@ fn monitor_rects(window: &tauri::WebviewWindow) -> Vec<MonitorRect> {
 /// 不依赖具体窗口的显示器列表，原生悬浮球（没有 WebviewWindow）与
 /// 菜单定位都走这里。
 fn app_monitor_rects(app: &tauri::AppHandle) -> Vec<MonitorRect> {
-    #[cfg(target_os = "linux")]
     {
         let rects: Vec<MonitorRect> = sayit_overlay_linux::desktop_monitors()
             .into_iter()
@@ -891,7 +879,6 @@ fn resolved_idle_position(window: &tauri::WebviewWindow) -> tauri::PhysicalPosit
     )
 }
 
-#[cfg(target_os = "linux")]
 fn linux_monitor_for_point(
     monitors: &[sayit_overlay_linux::MonitorInfo],
     x: i32,
@@ -908,7 +895,6 @@ fn linux_monitor_for_point(
         .or_else(|| monitors.first())
 }
 
-#[cfg(target_os = "linux")]
 fn linux_orb_extent(size_percent: u16, monitor: Option<&sayit_overlay_linux::MonitorInfo>) -> f64 {
     let reference = monitor
         .map(|m| {
@@ -920,7 +906,6 @@ fn linux_orb_extent(size_percent: u16, monitor: Option<&sayit_overlay_linux::Mon
     (reference * orb_screen_ratio(size_percent)).clamp(ORB_SIZE_PX_MIN, max_extent)
 }
 
-#[cfg(target_os = "linux")]
 fn linux_work_rects(monitors: &[sayit_overlay_linux::MonitorInfo]) -> Vec<MonitorRect> {
     monitors
         .iter()
@@ -936,7 +921,6 @@ fn linux_work_rects(monitors: &[sayit_overlay_linux::MonitorInfo]) -> Vec<Monito
 /// 原生悬浮球（没有 WebviewWindow）的归位/初始矩形，单位为 DesktopPx。
 /// 沿用 saved→monitor→clamp 的同一套数学。
 fn native_idle_rect(app: &tauri::AppHandle, settings: &FloatingOrbSettings) -> (i32, i32, i32) {
-    #[cfg(target_os = "linux")]
     {
         let monitors = sayit_overlay_linux::desktop_monitors();
         if !monitors.is_empty() {
@@ -1115,7 +1099,6 @@ impl OrbUi {
     fn scale_factor(&self, app: &tauri::AppHandle) -> f64 {
         match self {
             Self::Native => {
-                #[cfg(target_os = "linux")]
                 {
                     let monitors = sayit_overlay_linux::desktop_monitors();
                     if !monitors.is_empty() {
@@ -1192,7 +1175,6 @@ fn resize_native_orb(app: &tauri::AppHandle, size_percent: u16) -> Result<(), St
     let Some((x, y, size)) = orb::native_orb_rect() else {
         return Ok(());
     };
-    #[cfg(target_os = "linux")]
     {
         let monitors = sayit_overlay_linux::desktop_monitors();
         if !monitors.is_empty() {
@@ -1498,7 +1480,6 @@ pub(crate) fn restore_native_orb_rect(app: &tauri::AppHandle) {
 pub(crate) fn present_floating_orb(app: &tauri::AppHandle) -> Result<(), String> {
     let ui = OrbUi::ensure(app)?;
     if let OrbUi::Webview(window) = &ui {
-        #[cfg(not(target_os = "macos"))]
         let _ = window.set_always_on_top(true);
         #[cfg(target_os = "macos")]
         if let Ok(ns_window) = window.ns_window() {
@@ -1892,7 +1873,6 @@ fn dismiss_floating_orb_menu_window(menu: &tauri::WebviewWindow) -> Result<(), S
         menu.destroy()
             .map_err(|error| format!("销毁悬浮球设置面板失败：{error}"))
     }
-    #[cfg(not(windows))]
     {
         menu.hide()
             .map_err(|error| format!("隐藏悬浮球设置面板失败：{error}"))
@@ -1933,7 +1913,6 @@ pub(crate) async fn floating_orb_open_main_window(app: tauri::AppHandle) -> Resu
             .await
             .map_err(|error| format!("打开主窗口任务失败：{error}"))?
     }
-    #[cfg(not(windows))]
     {
         floating_orb_open_main_window_inner(app)
     }
@@ -2129,7 +2108,6 @@ fn orb_accepts_pointer_events(phase: &str, _can_submit: bool) -> bool {
 }
 
 async fn cursor_location() -> Option<(i32, i32)> {
-    #[cfg(target_os = "linux")]
     {
         return tauri::async_runtime::spawn_blocking(crate::linux_native::input::cursor_location)
             .await
@@ -2149,7 +2127,6 @@ async fn cursor_location() -> Option<(i32, i32)> {
 
 async fn forward_click(position: (i32, i32)) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "linux")]
         {
             return crate::linux_native::input::click_at(position.0, position.1);
         }
@@ -3008,7 +2985,6 @@ async fn send_return_key(
         {
             crate::macos_native::press_return(target.process_id)
         }
-        #[cfg(target_os = "linux")]
         {
             let _ = target;
             crate::linux_native::input::press_enter()

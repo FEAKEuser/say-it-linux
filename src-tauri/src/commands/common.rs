@@ -364,7 +364,6 @@ pub(crate) fn microphone_permission_denied() -> bool {
     {
         crate::desktop::microphone_privacy_denied()
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
     {
         false
     }
@@ -429,7 +428,6 @@ pub(crate) fn open_privacy_settings_inner(app: &tauri::AppHandle, kind: &str) ->
             .open_url("ms-settings:privacy-microphone", None::<&str>)
             .map_err(|err| format!("打开系统设置失败：{err}"))
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (app, kind);
         Err("当前平台没有单独的隐私设置页".into())
@@ -510,10 +508,6 @@ pub(crate) fn provider_settings_response(
     let profiles = settings
         .profiles
         .iter()
-        .filter(|profile| {
-            profile.kind != crate::providers::apple_speech::PROVIDER_KIND
-                || crate::providers::apple_speech::runtime_available()
-        })
         .map(|profile| {
             let fields = config_fields_for(profile);
             let configured_secrets = fields
@@ -529,9 +523,7 @@ pub(crate) fn provider_settings_response(
                 .map(|field| field.key.clone())
                 .collect::<Vec<_>>();
             let has_key = !configured_secrets.is_empty();
-            let configured = if profile.kind == crate::providers::apple_speech::PROVIDER_KIND {
-                crate::providers::apple_speech::status().available
-            } else if crate::providers::acp::is_acp_provider(profile) {
+            let configured = if crate::providers::acp::is_acp_provider(profile) {
                 crate::providers::acp::acp_profile_ready(profile)
             } else {
                 has_key

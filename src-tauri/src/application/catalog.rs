@@ -85,10 +85,6 @@ pub fn build_catalog(
             };
             Some((model, effective_provider_id))
         })
-        .filter(|(model, _)| {
-            model.protocol != crate::providers::apple_speech::PROTOCOL
-                || crate::providers::apple_speech::runtime_available()
-        })
         .map(|(model, effective_provider_id)| {
             let route = registry::file_transcription_route(&model.id);
             let sdk_module = model.sdk_capability_source.as_ref().and(model.capability_id.as_deref());
@@ -171,13 +167,8 @@ mod tests {
             provider_settings_response(normalize_settings(ProviderSettings::default()), None),
             &PluginRegistry::default(),
         );
-        // 默认配置启用 4 个内置在线供应商（百炼 10 + 火山 2 + 硅基 4 + Groq 2 = 18）+ 内置 PP-OCR (1) + Apple (macOS 1)。
-        let expected = if crate::providers::apple_speech::runtime_available() {
-            20
-        } else {
-            19
-        };
-        assert_eq!(catalog.models.len(), expected);
+        // 默认配置启用 4 个内置在线供应商（百炼 10 + 火山 2 + 硅基 4 + Groq 2 = 18）+ 内置 PP-OCR (1)。
+        assert_eq!(catalog.models.len(), 19);
         assert!(catalog
             .models
             .iter()

@@ -1,30 +1,24 @@
 import { useState } from "react";
 import { useT } from "@/i18n";
-import { Bookmark, Keyboard, Layers, ListChecks, MousePointer2, SlidersHorizontal, Sparkles } from "lucide-react";
+import { Bookmark, Layers, ListChecks, MousePointer2, SlidersHorizontal, Sparkles } from "lucide-react";
 import { FloatingOrbIcon } from "@/components/ui/icons";
-import { Pill } from "@/components/ui/Pill";
 import { Switch } from "@/components/ui/Switch";
 import { InspectorBody, InspectorHeader, MasterDetail, NodeList, type NodeItem } from "@/components/layout/MasterDetail";
-import { isMacOS } from "@/lib/platform";
 import { useDictPrefs, type DictPrefs } from "@/store/useDictPrefs";
 import { useDictationStore } from "@/store/useDictationStore";
-import { useImeStore } from "@/store/useImeStore";
 import { useSearchHitHighlight } from "@/features/settings/SettingsSearch";
 import { useUiStore, type DictationNodeKey } from "@/store/useUiStore";
 import { LocalRulesPanel } from "@/views/LocalRulesPanel";
 import { QuickSnippetsPanel } from "@/views/QuickSnippetsPanel";
 import { SmartTextPanel } from "@/views/SmartTextPanel";
 import { DictationProfilesPanel } from "@/views/DictationProfilesPanel";
-import { ImeSettingsPanel } from "@/views/ime/ImeSettingsPanel";
 import { BasicsSection, GestureSection, OrbSection } from "./DictationSections";
 
 const iconProps = { strokeWidth: 1.6, "aria-hidden": true } as const;
 
 const PANEL_ID = "dictation-node-panel";
 
-const NODE_ORDER: readonly DictationNodeKey[] = isMacOS
-  ? ["basics", "orb", "gesture", "smart", "rules", "snippets", "profiles"]
-  : ["basics", "orb", "gesture", "smart", "rules", "snippets", "profiles", "ime"];
+const NODE_ORDER: readonly DictationNodeKey[] = ["basics", "orb", "gesture", "smart", "rules", "snippets", "profiles"];
 
 export function DictationPage() {
   const t = useT();
@@ -36,17 +30,14 @@ export function DictationPage() {
     profiles: t("dictation.page.node.profiles"),
     orb: t("dictation.page.node.orb"),
     gesture: t("dictation.page.node.gesture"),
-    ime: t("dictation.page.node.ime"),
   };
-  const rawNode = useUiStore((s) => s.dictationNode);
-  const node: DictationNodeKey = isMacOS && rawNode === "ime" ? "basics" : rawNode;
+  const node: DictationNodeKey = useUiStore((s) => s.dictationNode);
   const setNode = useUiStore((s) => s.setDictationNode);
   const prefs = useDictPrefs((s) => s.prefs);
   const patch = useDictPrefs((s) => s.patch);
   const enabledProfilesCount = useDictationStore((s) =>
     s.profiles.filter((profile) => profile.enabled && (Boolean(profile.keyCode.trim()) || profile.matchers.length > 0)).length,
   );
-  const imeEnabled = useImeStore((s) => Boolean(s.status?.enabled));
   const [saveError, setSaveError] = useState("");
   useSearchHitHighlight("dictation", node, PANEL_ID);
   const toggle = (changes: Partial<DictPrefs>) => {
@@ -78,16 +69,6 @@ export function DictationPage() {
       badge: enabledProfilesCount > 0 ? String(enabledProfilesCount) : undefined,
       dividerBefore: true,
     },
-    ...(!isMacOS
-      ? [{
-        key: "ime" as const,
-        label: nodeTitles.ime,
-        icon: <Keyboard {...iconProps} />,
-        tag: "Beta",
-        off: !imeEnabled,
-        dividerBefore: true,
-      }]
-      : []),
   ];
 
   return (
@@ -132,21 +113,6 @@ export function DictationPage() {
         {node === "profiles" && <DictationProfilesPanel />}
         {node === "orb" && <><InspectorHeader title={nodeTitles.orb} /><InspectorBody><OrbSection page /></InspectorBody></>}
         {node === "gesture" && <><InspectorHeader title={nodeTitles.gesture} /><InspectorBody><GestureSection page /></InspectorBody></>}
-        {!isMacOS && node === "ime" && (
-          <>
-            <InspectorHeader
-              title={(
-                <span className="inline-flex items-center gap-2">
-                  <span>{nodeTitles.ime}</span>
-                  <Pill className="px-1.5 py-0 text-[11px] font-medium">Beta</Pill>
-                </span>
-              )}
-            />
-            <InspectorBody>
-              <ImeSettingsPanel />
-            </InspectorBody>
-          </>
-        )}
       </div>
     </MasterDetail>
   );

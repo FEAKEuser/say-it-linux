@@ -416,7 +416,6 @@ fn replace_file_atomically(source: &Path, destination: &Path) -> Result<(), Stri
         .map_err(|e| format!("原子保存字幕过滤配置失败：{e}"))?;
         Ok(())
     }
-    #[cfg(not(windows))]
     {
         std::fs::rename(source, destination)
             .map_err(|e| format!("原子保存字幕过滤配置失败：{e}"))?;

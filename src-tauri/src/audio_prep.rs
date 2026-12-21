@@ -43,7 +43,6 @@ pub fn decode_to_mono_16k(file_path: &str) -> Result<Vec<f32>, String> {
                 format!("{primary_error}；macOS 原生音频解码也失败：{native_error}")
             })
         }
-        #[cfg(not(target_os = "macos"))]
         Err(error) => Err(error),
     }
 }
@@ -57,7 +56,6 @@ pub fn decode_mono_16k_chunks(
     mut consume: impl FnMut(&[f32]) -> Result<(), String>,
 ) -> Result<u64, String> {
     check_cancel()?;
-    #[cfg(not(target_os = "macos"))]
     {
         let count = decode_with_symphonia(file_path, &mut check_cancel, &mut consume)?;
         check_cancel()?;

@@ -18,7 +18,6 @@ pub(crate) mod session;
 pub(crate) mod installer_windows;
 #[cfg(windows)]
 pub(crate) mod ipc_windows;
-#[cfg(not(windows))]
 pub(crate) mod unsupported;
 
 use std::sync::{Arc, Mutex};
@@ -392,7 +391,6 @@ pub(crate) fn suspend_for_migration(app: &tauri::AppHandle) -> bool {
     {
         stop_ipc_sync(&state.ime_runtime);
     }
-    #[cfg(not(windows))]
     {
         state.ime_runtime.sessions.set_enabled(false);
     }
@@ -646,7 +644,6 @@ fn build_status_snapshot_with_registered(
         .map(|g| g.clone().normalized())
         .unwrap_or_default();
 
-    #[cfg(not(windows))]
     {
         let _ = registered_override;
         return unsupported::unsupported_status(settings);
@@ -830,7 +827,6 @@ pub(crate) fn shutdown(app: &tauri::AppHandle) {
     {
         stop_ipc_sync(&state.ime_runtime);
     }
-    #[cfg(not(windows))]
     {
         state.ime_runtime.sessions.set_enabled(false);
     }
@@ -838,7 +834,6 @@ pub(crate) fn shutdown(app: &tauri::AppHandle) {
 }
 
 pub(crate) async fn enable_ime(app: &tauri::AppHandle) -> Result<ImeStatusSnapshot, String> {
-    #[cfg(not(windows))]
     {
         let _ = app;
         return Err("当前平台暂不支持启用系统级内置输入法".to_string());
@@ -1021,7 +1016,6 @@ pub(crate) async fn disable_ime(
         let _ = tokio::task::spawn_blocking(crate::providers::local_llm::release_ime_model).await;
     }
 
-    #[cfg(not(windows))]
     {
         let _ = (unregister, prev_phase);
         state.ime_runtime.sessions.set_enabled(false);
@@ -1120,7 +1114,6 @@ pub(crate) fn update_settings(
             prepare_neural_model(app, &merged_settings);
         }
     }
-    #[cfg(not(windows))]
     let _ = (keep_enabled, ranking_changed, merged_settings);
 
     let snapshot = build_status_snapshot(state);
@@ -1133,7 +1126,6 @@ pub(crate) async fn set_grammar_model_enabled(
     app: &tauri::AppHandle,
     enabled: bool,
 ) -> Result<ImeStatusSnapshot, String> {
-    #[cfg(not(windows))]
     {
         let _ = (app, enabled);
         return Err("当前平台暂不支持内置输入法离线语法语言模型".to_string());

@@ -155,7 +155,6 @@ fn monitor_work_and_dpi_for_caret(caret: PxRect) -> (PxRect, Option<u32>) {
     }
 }
 
-#[cfg(not(windows))]
 fn monitor_work_and_dpi_for_caret(_caret: PxRect) -> (PxRect, Option<u32>) {
     (PxRect::new(0, 0, 1920, 1040), Some(96))
 }

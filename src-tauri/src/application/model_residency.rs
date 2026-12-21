@@ -94,7 +94,6 @@ impl ResourceSnapshot {
         let probe = crate::application::setup::probe_hardware();
         #[cfg(target_os = "macos")]
         let pressure_level = crate::macos_native::memory_pressure_level();
-        #[cfg(not(target_os = "macos"))]
         let pressure_level = 0;
         Self {
             gpu_memory_mb: probe.summary.gpu_memory_mb,
@@ -845,7 +844,6 @@ fn ensure_watcher_started(app: AppHandle) {
             .name("sayit-vram-watcher".into())
             .spawn(move || run_windows_watcher(app));
     }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         tauri::async_runtime::spawn(run_polling_watcher(app));
     }
@@ -1044,7 +1042,6 @@ fn run_windows_watcher(app: AppHandle) {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 async fn run_polling_watcher(app: AppHandle) {
     let mut fast_recheck = false;
     loop {

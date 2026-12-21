@@ -4,351 +4,130 @@ on:
   push:
     tags:
       - 'v*.*.*'
-  # 手动触发默认只构建并上传安装包以提前验证；传入 publish_from_run_id 与 release_tag 时复用已通过的同提交构建产物直接发布。
   workflow_dispatch:
     inputs:
-      publish_from_run_id:
-        description: "复用已构建成功的 Release Run ID 直接发布（留空则仅试跑构建）"
-        required: false
+      tag:
+        description: '发布 tag（形如 v2.2.10）'
+        required: true
         type: string
-        default: ""
-      release_tag:
-        description: "复用产物发布时对应的已推送标签（如 v2.0.0）"
-        required: false
-        type: string
-        default: ""
+      draft:
+        description: '创建为草稿 Release'
+        type: boolean
+        default: false
+      prerelease:
+        description: '标记为预发布'
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: release-${{ github.event_name }}-${{ inputs.release_tag || github.ref_name }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  # 构建与发布全程只读 package.json 的版本号，从不看 tag 本身。版本号漏改一处就会静默
-  # 发出「tag 是新版、资产是旧版」的 Release，CHANGELOG 取的也是旧版那一节。先卡一道。
   verify-version:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.release_tag || '' }}
-
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-
-      - name: verify version and changelog
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PUBLISH_FROM_RUN_ID: ${{ inputs.publish_from_run_id }}
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
-        run: |
-          if [ "$EVENT_NAME" = "push" ] || [ -n "$PUBLISH_FROM_RUN_ID" ]; then
-            test -n "$RELEASE_TAG"
-            node scripts/verify-release-version.mjs "$RELEASE_TAG"
-          else
-            node scripts/verify-release-version.mjs
-          fi
-
-  build-windows:
-    if: ${{ inputs.publish_from_run_id == '' }}
-    needs: verify-version
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-
-      - name: Configure Windows long paths and short Cargo home
-        shell: pwsh
-        run: |
-          git config --global core.longpaths true
-          New-Item -ItemType Directory -Force -Path "D:\c" | Out-Null
-          "CARGO_HOME=D:\c" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "CARGO_NET_GIT_FETCH_WITH_CLI=true" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: './src-tauri -> target'
-
-      - name: install frontend dependencies
-        run: npm ci
-
-      - name: install Vulkan SDK
-        shell: pwsh
-        run: ./scripts/install-vulkan-sdk.ps1
-
-      - name: build Windows installer
-        run: npm run tauri:build
-
-      - name: normalize Windows asset name
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $bundleDir = Join-Path $PWD "src-tauri/target/release/bundle/nsis"
-          $installers = @(Get-ChildItem -LiteralPath $bundleDir -Filter "*.exe")
-          if ($installers.Count -ne 1) {
-            throw "Expected exactly one NSIS installer in $bundleDir, found $($installers.Count)."
-          }
-          Rename-Item -LiteralPath $installers[0].FullName -NewName "SayIt_${version}_x64-setup.exe"
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: sayit-windows-x64
-          path: src-tauri/target/release/bundle/nsis/SayIt_*_x64-setup.exe
-          if-no-files-found: error
-
-  build-macos:
-    if: ${{ inputs.publish_from_run_id == '' }}
-    needs: verify-version
-    # Xcode 26 编译 Liquid Glass .icon 的 AssetCatalogAgent-AssetRuntime 依赖 macOS 26 宿主框架，
-    # 在 macos-15 宿主上会触发 CoreMedia/AVFCore 符号缺失崩溃；最低运行系统版本仍由 15.5 约束。
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
-        with:
-          xcode-version: latest-stable
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: './src-tauri -> target'
-          key: arm64
-
-      - name: install native and frontend dependencies
-        run: |
-          brew install opus
-          python3 -m venv "$RUNNER_TEMP/dmgbuild-venv"
-          "$RUNNER_TEMP/dmgbuild-venv/bin/pip" install dmgbuild==1.6.5 ds-store==1.3.1 mac-alias==2.2.2
-          echo "DMGBUILD_BIN=$RUNNER_TEMP/dmgbuild-venv/bin/dmgbuild" >> "$GITHUB_ENV"
-          npm ci
-
-      - name: validate Apple system speech toolchain
-        run: node scripts/build-macos-speech.mjs --require-sdk-26
-
-      # macOS 仅支持 Apple Silicon（arm64），发布包统一使用免费 ad-hoc 签名（由 scripts/run-tauri.mjs 设置 APPLE_SIGNING_IDENTITY="-"），
-      # 不接入 Apple Developer 证书与公证流程；DMG 改由 dmgbuild 纯代码生成 .DS_Store，避免无头 CI 跳过 Finder AppleScript。
-      - name: build macOS app bundle
-        run: npm run tauri:build -- --bundles app
-
-      - name: validate macOS bundle
-        env:
-          EXPECTED_ARCH: arm64
+      - id: version
         run: |
           set -euo pipefail
-          app_path="$(find src-tauri/target/release/bundle/macos -maxdepth 1 -name '*.app' -print -quit)"
-          test -n "$app_path"
-          binary="$app_path/Contents/MacOS/SayIt"
-          test "$(lipo -archs "$binary")" = "$EXPECTED_ARCH"
-          codesign --verify --deep --strict --verbose=2 "$app_path"
-          otool -L "$binary" | grep -q '@rpath/libsherpa-onnx-c-api.dylib'
-          otool -L "$binary" | grep -q '@rpath/libonnxruntime.dylib'
-          test -f "$app_path/Contents/Frameworks/libsherpa-onnx-c-api.dylib"
-          test -f "$app_path/Contents/Frameworks/libonnxruntime.dylib"
-          test -x "$app_path/Contents/MacOS/sayit-apple-speech"
-          test -s "$app_path/Contents/Resources/Assets.car"
-          test "$(plutil -extract CFBundleIconName raw -o - "$app_path/Contents/Info.plist")" = "AppIcon"
-          test "$(plutil -extract LSMinimumSystemVersion raw -o - "$app_path/Contents/Info.plist")" = "15.5"
-          plutil -extract NSMicrophoneUsageDescription raw -o - "$app_path/Contents/Info.plist" >/dev/null
-          plutil -extract NSSpeechRecognitionUsageDescription raw -o - "$app_path/Contents/Info.plist" >/dev/null
-          plutil -extract NSScreenCaptureUsageDescription raw -o - "$app_path/Contents/Info.plist" >/dev/null
-          plutil -extract CFBundleDocumentTypes json -o - "$app_path/Contents/Info.plist" | grep -q 'sayit'
-
-      - name: build and validate macOS disk image
-        env:
-          EXPECTED_ARCH: arm64
-        run: |
-          set -euo pipefail
-          version="$(node -p "require('./package.json').version")"
-          final_dmg="src-tauri/target/release/bundle/dmg/SayIt_${version}_arm64.dmg"
-          npm run macos-dmg:build
-          node scripts/validate-macos-bundle.mjs "$final_dmg"
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: sayit-macos-arm64
-          path: src-tauri/target/release/bundle/dmg/SayIt_*_arm64.dmg
-          if-no-files-found: error
+          tag="${{ inputs.tag || github.ref_name }}"
+          node scripts/verify-release-version.mjs "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
 
   build-linux:
-    if: ${{ inputs.publish_from_run_id == '' }}
     needs: verify-version
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
+        with:
+          ref: ${{ needs.verify-version.outputs.tag }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
-
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: './src-tauri -> target'
-
-      - name: install Linux build dependencies
+      - name: Install Linux build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libasound2-dev libopus-dev libvulkan-dev glslc \
-            spirv-headers patchelf rpm
-
+            spirv-headers rpm patchelf
       - run: npm ci
-
-      - name: build Linux packages
+      - name: Build RPM and DEB packages
         run: npm run tauri:build -- --bundles rpm,deb
-
-      - name: normalize Linux asset names
+      - name: Normalize Linux asset names
         run: |
           set -euo pipefail
-          version="$(node -p "require('./package.json').version")"
+          version="${{ needs.verify-version.outputs.version }}"
           rpm_dir="src-tauri/target/release/bundle/rpm"
           deb_dir="src-tauri/target/release/bundle/deb"
           rpm_src="$(find "$rpm_dir" -maxdepth 1 -type f -name '*.rpm' -print -quit)"
           deb_src="$(find "$deb_dir" -maxdepth 1 -type f -name '*.deb' -print -quit)"
           test -n "$rpm_src"
           test -n "$deb_src"
-          mv "$rpm_src" "$rpm_dir/SayIt_${version}_x86_64.rpm"
-          mv "$deb_src" "$deb_dir/SayIt_${version}_amd64.deb"
-
+          mv "$rpm_src" "$rpm_dir/SayItLinux_${version}_x86_64.rpm"
+          mv "$deb_src" "$deb_dir/SayItLinux_${version}_amd64.deb"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sayit-linux-x64
           path: |
-            src-tauri/target/release/bundle/rpm/SayIt_*_x86_64.rpm
-            src-tauri/target/release/bundle/deb/SayIt_*_amd64.deb
+            src-tauri/target/release/bundle/rpm/SayItLinux_*_x86_64.rpm
+            src-tauri/target/release/bundle/deb/SayItLinux_*_amd64.deb
           if-no-files-found: error
 
   publish:
-    if: >-
-      always() && (
-        (github.event_name == 'push' && needs.build-windows.result == 'success' && needs.build-macos.result == 'success' && needs.build-linux.result == 'success') ||
-        (github.event_name == 'workflow_dispatch' && inputs.publish_from_run_id != '' && needs.verify-version.result == 'success')
-      )
-    needs: [verify-version, build-windows, build-macos, build-linux]
-    permissions:
-      contents: write
-      actions: read
-    runs-on: ubuntu-latest
+    needs: [verify-version, build-linux]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.release_tag || '' }}
-
+          ref: ${{ needs.verify-version.outputs.tag }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-
-      - name: verify reused build run
-        if: ${{ inputs.publish_from_run_id != '' }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SOURCE_RUN_ID: ${{ inputs.publish_from_run_id }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          set -euo pipefail
-          test -n "$RELEASE_TAG"
-          tag_sha="$(git rev-parse HEAD)"
-          run_info="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}" --jq '[.path, .status, .conclusion, .head_sha] | @tsv')"
-          IFS=$'\t' read -r run_path run_status run_conclusion run_sha <<< "$run_info"
-          test "$run_path" = ".github/workflows/release.yml"
-          test "$run_status" = "completed"
-          test "$run_conclusion" = "success"
-          test "$run_sha" = "$tag_sha"
-
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: sayit-*
+          name: sayit-linux-x64
           path: release-assets
-          merge-multiple: true
-          run-id: ${{ inputs.publish_from_run_id || github.run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: prepare release notes
-        run: node scripts/release-notes.mjs "$RUNNER_TEMP/release-notes.md"
-
-      - name: publish GitHub release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+      - name: Prepare release notes and checksums
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          assets=(release-assets/*)
-          test "${#assets[@]}" -eq 4
-          version="$(node -p "require('./package.json').version")"
-          test -f "release-assets/SayIt_${version}_x86_64.rpm"
-          test -f "release-assets/SayIt_${version}_amd64.deb"
-          (cd release-assets && sha256sum SayIt_* > SHA256SUMS.txt)
-          upload_assets=("${assets[@]}" release-assets/SHA256SUMS.txt)
-          current_latest_tag="$(gh release view --json tagName -q .tagName 2>/dev/null || true)"
-          eval "$(VERSION="$version" CURRENT_LATEST_TAG="$current_latest_tag" node --input-type=module -e '
-            import { STABLE_ALIAS_FILENAMES, isPrerelease, shouldAdvanceStableLatest } from "./scripts/updater-manifest.mjs";
-            const version = process.env.VERSION;
-            const currentStable = (process.env.CURRENT_LATEST_TAG || "").replace(/^v/i, "") || null;
-            console.log(`is_prerelease=${isPrerelease(version) ? "true" : "false"}`);
-            console.log(`should_mark_latest=${shouldAdvanceStableLatest(version, currentStable) ? "true" : "false"}`);
-            console.log(`win_alias=${JSON.stringify(STABLE_ALIAS_FILENAMES["windows-x86_64"])}`);
-            console.log(`mac_alias=${JSON.stringify(STABLE_ALIAS_FILENAMES["macos-aarch64"])}`);
-          ')"
-          if [[ "$is_prerelease" == "true" ]]; then
-            release_flags=(--prerelease --latest=false)
-          else
-            # 正式版附带无版本号固定别名，使 GitHub /releases/latest/download/<alias> 永久免跳页直达最新版
-            alias_dir="$RUNNER_TEMP/alias-assets"
-            rm -rf "$alias_dir"
-            mkdir -p "$alias_dir"
-            win_src="release-assets/SayIt_${version}_x64-setup.exe"
-            mac_src="release-assets/SayIt_${version}_arm64.dmg"
-            test -f "$win_src"
-            test -f "$mac_src"
-            cp "$win_src" "$alias_dir/$win_alias"
-            cp "$mac_src" "$alias_dir/$mac_alias"
-            (cd "$alias_dir" && sha256sum "$win_alias" "$mac_alias") >> release-assets/SHA256SUMS.txt
-            upload_assets+=("$alias_dir/$win_alias" "$alias_dir/$mac_alias")
-            if [[ "$should_mark_latest" == "true" ]]; then
-              release_flags=(--latest)
-            else
-              release_flags=(--latest=false)
-            fi
-          fi
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "${upload_assets[@]}" --clobber
-          else
-            # 先以草稿创建并上传全部资产，避免公开 latest 后附件尚未传完出现 404 窗口或半途失败残留残缺 latest
-            gh release create "$RELEASE_TAG" "${upload_assets[@]}" \
-              --title "说吧! v$version" \
-              --notes-file "$RUNNER_TEMP/release-notes.md" \
-              --draft
-          fi
-          gh release edit "$RELEASE_TAG" \
-            --draft=false \
-            --title "说吧! v$version" \
-            --notes-file "$RUNNER_TEMP/release-notes.md" \
-            "${release_flags[@]}"
-
-      - name: publish CNB mirror and signed update manifest
+          node scripts/release-notes.mjs release-notes.md
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+      - name: Publish GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
-          UPDATER_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_SIGNING_PRIVATE_KEY }}
-        run: GITHUB_SHA=main node scripts/publish-update-mirror.mjs release-assets "$RUNNER_TEMP/release-notes.md"
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify-version.outputs.tag }}
+          VERSION: ${{ needs.verify-version.outputs.version }}
+          DRAFT: ${{ inputs.draft }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if [ "$DRAFT" = "true" ]; then flags+=(--draft); fi
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "SayIt Linux ${VERSION}" \
+              --notes-file release-notes.md \
+              "${flags[@]}"
+          fi

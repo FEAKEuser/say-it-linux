@@ -83,7 +83,6 @@ pub(crate) fn request_debug_capture(app: AppHandle) {
     };
     #[cfg(windows)]
     let debug_window_handle = window.hwnd().ok().map(|hwnd| hwnd.0 as isize);
-    #[cfg(not(windows))]
     let debug_window_handle = None;
 
     tauri::async_runtime::spawn(async move {

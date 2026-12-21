@@ -161,20 +161,12 @@ export function planChecks(rawFiles, { platform = process.platform, rootDir = pr
       args: ["test", "--manifest-path", "src-tauri/Cargo.toml", "-p", "sayit-overlay-core"],
     });
   }
-  if (meaningful.some((rel) => rel.startsWith("src-tauri/crates/overlay-macos/"))) {
-    if (platform === "darwin") {
-      steps.push({
-        label: "overlay-macos 单测",
-        command: "cargo",
-        args: ["test", "--manifest-path", "src-tauri/Cargo.toml", "-p", "sayit-overlay-macos"],
-      });
-    } else {
-      steps.push({
-        label: "overlay-macos 交叉检查",
-        command: "npm",
-        args: ["run", "check:mac-overlay"],
-      });
-    }
+  if (meaningful.some((rel) => rel.startsWith("src-tauri/crates/overlay-linux/"))) {
+    steps.push({
+      label: "overlay-linux 单测",
+      command: "cargo",
+      args: ["test", "--manifest-path", "src-tauri/Cargo.toml", "-p", "sayit-overlay-linux"],
+    });
   }
   if (meaningful.some((rel) => rel.startsWith("src-tauri/llm-engine/"))) {
     steps.push({
@@ -183,26 +175,13 @@ export function planChecks(rawFiles, { platform = process.platform, rootDir = pr
       args: ["test", "--release", "--manifest-path", "src-tauri/Cargo.toml", "-p", "sayit-llm-engine"],
     });
   }
-  if (platform === "win32" && meaningful.some((rel) => rel.startsWith("src-tauri/context-probe/"))) {
-    steps.push({
-      label: "context-probe 构建",
-      command: "npm",
-      args: ["run", "context-probe:build", "--", "--force"],
-    });
-    steps.push({
-      label: "context-probe 测试",
-      command: "npm",
-      args: ["run", "context-probe:test"],
-    });
-  }
 
   // 6. Rust 主包（按改动文件精确过滤模块测试；无模块过滤词时只做 cargo check）
   const mainRustFiles = meaningful.filter(
     (rel) =>
       rel.startsWith("src-tauri/src/") ||
       rel === "src-tauri/Cargo.toml" ||
-      rel === "src-tauri/build.rs" ||
-      (platform === "darwin" && rel.startsWith("src-tauri/macos/")),
+      rel === "src-tauri/build.rs",
   );
   if (mainRustFiles.length > 0) {
     const entries = mainRustFiles

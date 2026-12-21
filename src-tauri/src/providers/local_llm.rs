@@ -39,7 +39,6 @@ const IME_CONTEXT_TOKENS: u64 = 2048;
 /// Vulkan 上超过 8 个单次前向明显变贵。实测见 `docs/experience/本地听写整理模型的选型提速与显存实测.md`。
 #[cfg(target_os = "macos")]
 const DRAFT_TOKENS: u64 = 15;
-#[cfg(not(target_os = "macos"))]
 const DRAFT_TOKENS: u64 = 7;
 
 static ENGINE_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -50,7 +49,6 @@ pub(crate) fn configure_engine_path(path: PathBuf) {
 
 /// 安装后推理程序在主程序旁边（Tauri 打包 sidecar 时去掉目标三元组）；开发时用
 /// `npm run llm-engine:build` 放进 `src-tauri/binaries/` 的带三元组副本。
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub(crate) fn bundled_engine_path() -> PathBuf {
     #[cfg(windows)]
     const TRIPLE: &str = "x86_64-pc-windows-msvc";

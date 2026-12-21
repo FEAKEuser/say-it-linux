@@ -180,13 +180,11 @@ pub(crate) fn detect_system_locale() -> Locale {
         }
         detect_locale_from_env()
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
     {
         detect_locale_from_env()
     }
 }
 
-#[cfg(not(windows))]
 fn detect_locale_from_env() -> Locale {
     for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(value) = std::env::var(key) {
@@ -224,7 +222,7 @@ pub(crate) fn tr3<'a>(zh_hans: &'a str, zh_hant: &'a str, en: &'a str) -> &'a st
 }
 
 pub(crate) fn app_brand() -> &'static str {
-    tr3("说吧!", "說吧!", "SayIt")
+    tr3("说吧! Linux", "說吧! Linux", "SayIt Linux")
 }
 
 pub(crate) fn overlay_locale() -> sayit_overlay_core::look::Locale {

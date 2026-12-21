@@ -13,7 +13,7 @@ use tokio::io::AsyncWriteExt;
 use crate::ime::ImeDownloadProgress;
 use crate::state::ImeSettings;
 
-const EMBEDDED_MANIFEST_JSON: &str = include_str!("../../../ime-packs/windows-ime.json");
+const EMBEDDED_MANIFEST_JSON: &str = include_str!("../../../ime-packs/ime.json");
 
 const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(45);
@@ -72,7 +72,7 @@ pub(crate) struct ImeDirs {
 
 pub(crate) fn load_ime_pack_manifest() -> Result<ImePackManifest, String> {
     serde_json::from_str(EMBEDDED_MANIFEST_JSON)
-        .map_err(|e| format!("解析 ime-packs/windows-ime.json 失败：{e}"))
+        .map_err(|e| format!("解析 ime-packs/ime.json 失败：{e}"))
 }
 
 pub(crate) fn ime_dirs(data_root: &Path, version: &str) -> ImeDirs {

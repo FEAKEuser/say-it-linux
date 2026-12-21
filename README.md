@@ -1,221 +1,98 @@
-<div align="center">
-  <img src="docs/images/icon.png" width="96" height="96" alt="说吧！ Logo">
+# 说吧! Linux（SayIt Linux）
 
-  # 说吧!
+SayIt Linux 是开源桌面语音工具 **「说吧! / SayIt」** 的 Linux 适配分支，基于上游 [henjicc/say-it](https://github.com/henjicc/say-it) **v2.2.10** 移植，保留 GPL-3.0 许可，聚焦 Linux 桌面（KDE Wayland 优先，X11 与 xdg-desktop-portal 回退）的听写、润色、字幕与助手体验。
 
-  **开源免费的全能 AI 语音工具 · 说了，就写好了**
+- 本仓库：<https://github.com/FEAKEuser/say-it-linux>
+- 上游仓库：<https://github.com/henjicc/say-it>
+- 许可：GNU GPL v3.0（见 [LICENSE](LICENSE)）；上游作者版权与历史提交完整保留。
 
-  <p>
-    <strong>简体中文</strong> | <a href="README.en.md">English</a>
-  </p>
+## 与原仓库的关系
 
-  <p>
-    <a href="https://sayit.henjihenji.com/">访问官网</a> ·
-    <a href="#-下载与安装">立即下载</a> ·
-    <a href="#-核心功能">核心功能</a> ·
-    <a href="#-模型与插件扩展">模型与插件</a> ·
-    <a href="CHANGELOG.md">更新日志</a> ·
-    <a href="https://github.com/henjicc/say-it/issues">问题反馈</a>
-  </p>
+- 上游项目主要支持 Windows 与 macOS，维护者目前不计划提供 Linux 支持；本仓库是从上游 v2.2.10 分叉出的独立 Linux 分支，后续不再向上游合并。
+- 本分支已**删除 Windows 与 macOS 平台实现、构建脚本、打包配置与 CI 任务**，仅保留并维护 Linux 目标；不再提供 `.exe` / `.dmg` / NSIS / macOS 签名公证产物。
+- 上游原有的跨平台业务逻辑、模型目录、插件协议与界面继续保留并跟随上游 v2.2.10；Linux 平台能力由本分支补充（KDE KGlobalAccel / KWin fake_input、Wayland layer-shell 原生浮层、AT-SPI、PipeWire/PulseAudio、xdg-desktop-portal 等）。
+- 应用标识仍沿用 `com.henjicc.sayit`，数据目录（`~/.local/share/com.henjicc.sayit`）与已有配置/模型保持兼容。
 
-  [![Website](https://img.shields.io/badge/官网-sayit.henjihenji.com-2563EB?style=flat-square)](https://sayit.henjihenji.com/)
-  [![Latest Release](https://img.shields.io/github/v/release/henjicc/say-it?style=flat-square&label=最新版本)](https://github.com/henjicc/say-it/releases/latest)
-  [![Downloads](https://img.shields.io/github/downloads/henjicc/say-it/total?style=flat-square&label=下载量)](https://github.com/henjicc/say-it/releases)
-  [![License](https://img.shields.io/github/license/henjicc/say-it?style=flat-square&label=许可证)](LICENSE)
-  [![Stars](https://img.shields.io/github/stars/henjicc/say-it?style=flat-square&label=Stars)](https://github.com/henjicc/say-it/stargazers)
+## 已支持功能
 
-  <a href="https://www.bilibili.com/video/BV16XyAzzE3F/">
-    <img src="docs/images/video-cover-zh.jpg" width="100%" alt="点击观看「说吧！」视频介绍">
-  </a>
+- 语音听写：在线供应商（百炼、火山、硅基流动、Groq 等）与本地 `transcribe.cpp`（Vulkan/CPU，如 Qwen3-ASR）识别；支持逐字输入（默认，不写剪贴板）与剪贴板粘贴，支持选区改写与修改上一次听写。
+- 本地整理与润色：`sayit-llm` 本地引擎，Linux x86_64 自动探测 Vulkan 并构建 GPU 版 sidecar；无 Vulkan 时回退 CPU（可用 `SAYIT_LLM_VULKAN=0/1` 强制）。
+- 智能助手与看屏上下文：KDE Wayland 走 KWin 窗口/截图桥接，wlroots 走 screencopy，GNOME/其他桌面回退 xdg-desktop-portal；OCR 使用内置 PP-OCR。
+- 原生浮层：Wayland（`wlr-layer-shell`）下听写指示器、悬浮球、字幕条、回答窗等使用 `overlay-linux` 原生宿主；不支持的合成器回退 WebView 窗口。
+- 全局快捷键：KDE 走 KGlobalAccel（默认 `Ctrl + Shift + Space`，启动清理残留快捷键）；非 KDE Wayland 走 portal RemoteDesktop GlobalShortcuts；X11 走 Tauri 全局快捷键。
+- 系统音频与麦克风：PipeWire（`pw-cat`）优先、PulseAudio（`parec`/`pactl`）回退；静音使用 `wpctl`/`pactl`；麦克风设备走 cpal/ALSA，支持系统默认。
+- 字幕与转写：实时字幕、字幕生成校对、会议/文件转写、OBS 浏览器源输出、本地模型对比与音频调校。
 
-</div>
+## 功能差距与原因
 
----
+Linux 分支删除了 Windows/macOS 专属实现，以下能力与上游存在差距：
 
-**说吧！** 是一款免费开源的桌面端 AI 语音工具。
-
-把**语音听写与智能润色、晃鼠悬浮球、选区改写、智能助手、音视频字幕生成校对、实时双语字幕与会议记录**集于一身——既可以完全离线使用本地模型，也可以随时接入主流在线模型，关掉主窗口后自动在托盘里安静待命。
-
----
-
-## ✨ 核心功能
-
-- **开口即成文，自动去口误顺句式**：按快捷键开口说话，自动识别并剔除口头语、补全标点，结合当前屏幕内容纠错后直接上屏。
-- **全本地语音识别 + 独家微调润色**：
-  - 内置多款离线语音识别模型（`Cohere Transcribe 2`、`Qwen3-ASR`、`Fun-ASR-Nano`、`SenseVoice` 等），断网也能高精度识别。
-  - 配套基于**通义千问（Qwen）**微调的 **`SayIt-Polish`** 听写润色模型（轻量 / 均衡 / 旗舰三档），忠实整理口述内容，不胡编、不跑题。
-- **边说边整理，比在线润色更快**：使用本地润色模型时，语音识别与润色整理同步推进，日常短句松手瞬间就能出字（`< 0.5 秒`），长段口述片刻成文。
-- **同样支持主流在线模型**：内置或一键接入阿里云百炼、火山引擎、OpenAI、Anthropic、Google Gemini、DeepSeek、Kimi、智谱 GLM、Groq、MiniMax 等服务，也支持通过 `.sayit` 扩展自由接入更多平台。
-- **晃动鼠标呼出悬浮球**：不碰键盘也能随时开口，晃一下鼠标即可在指针旁呼出悬浮球听写；同时支持快捷键点按/长按、输入框快速连击唤起与自动意图识别。
-- **选中文字，开口就能改**：框选任意软件里的文字并直接说出修改要求（如「改得正式一点」「翻译成英文」「精简为要点」），处理完原地替换。
-- **智能助手，看屏即答**：自动理解当前屏幕内容，直接开口提问，答案通过轻量浮窗贴近显示，不打断正在做的事。
-- **字幕生成与波形校对**：导入本地音视频即可自动生成精准时间轴字幕，内置波形编辑器、文稿对齐与一键导出 `SRT` / `VTT`；同时支持电脑声音实时双语字幕（桌面 / OBS）与会议录音纪要。
-- **简易 / 专业双模式与自动更新**：默认提供上手即用的简易界面，需要细调时一键切换专业模式（分软件听写方案、热词词库、模型对比、历史学习）；支持软件与本地模型自动检查更新，国内镜像优先下载。
-
----
-
-## 🖼️ 界面预览
-
-<div align="center">
-  <img src="docs/images/01语音输入.jpg" width="49%" alt="语音输入界面（简易模式）">
-  <img src="docs/images/02实时字幕.jpg" width="49%" alt="实时双语字幕预览界面">
-</div>
-
-<div align="center">
-  <img src="docs/images/03本地模型.jpg" width="49%" alt="本地模型与在线供应商管理界面（专业模式）">
-  <img src="docs/images/04设置.jpg" width="49%" alt="通用与外观设置界面（专业模式）">
-</div>
-
----
-
-## 📥 下载与安装
-
-点击下方链接即可直接下载最新正式版安装包（无需跳转 Releases 页面），也可前往 [官网](https://sayit.henjihenji.com/) 或 [GitHub Releases](https://github.com/henjicc/say-it/releases/latest) 查看历史版本与校验文件：
-
-| 平台 | 适用环境 | 安装包 | 下载地址 |
-| --- | --- | --- | --- |
-| **Windows** | Windows 10 / 11（64 位） | `SayIt-x64-setup.exe` | [**国内加速直链**](https://cnb.cool/henjicc/say-it/-/releases/download/latest/SayIt-x64-setup.exe) · [GitHub 直链](https://github.com/henjicc/say-it/releases/latest/download/SayIt-x64-setup.exe) |
-| **macOS** | Apple 芯片 Mac（macOS 15.5+） | `SayIt-arm64.dmg` | [**国内加速直链**](https://cnb.cool/henjicc/say-it/-/releases/download/latest/SayIt-arm64.dmg) · [GitHub 直链](https://github.com/henjicc/say-it/releases/latest/download/SayIt-arm64.dmg) |
-
-### 安装说明
-
-- **Windows**：下载 `.exe` 安装包按向导安装即可。首次启动会自动进入配置引导，按电脑配置选择本地离线模型或在线模型。如遇 WebView 提示，请安装 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
-- **macOS**：将应用拖入「应用程序」文件夹。本项目为免费开源软件，采用开源免费 ad-hoc 签名（不含付费 Apple Developer 证书与公证）；首次打开如提示「无法验证开发者」，请前往「系统设置 → 隐私与安全性」底部点击「仍要打开」；如提示「已损坏，无法打开」或希望一步放行，请在终端执行：
-
-  ```bash
-  xattr -cr /Applications/说吧！.app
-  ```
-
-  随后按引导授予「辅助功能」「输入监控」「麦克风」以及（按需）「屏幕与系统音频录制」权限即可使用全部功能。
-
----
-
-## 🧩 模型与插件扩展
-
-说吧！通过统一的 `.sayit` 扩展包格式同时承载**离线本地模型包**与 **JavaScript 供应商插件**：
-
-- **官方本地模型包**：在专业模式「模型 → 本地模型」（或简易模式「设置 → 模型 → 本地模型」）一键下载（支持断点续传、暂停/取消与自动更新），下载后完全离线运行；完整模型清单与体积见 [`model-packs/RELEASE_NOTES.md`](model-packs/RELEASE_NOTES.md)。
-- **JavaScript 供应商插件（API v5）**：在专业模式「模型 → 插件」拖入或双击 `.sayit` 文件即可安装新的在线语音识别、翻译、OCR 或大模型供应商；所有插件均在 QuickJS 沙箱内运行，由 Rust 宿主强制校验清单、Ed25519 签名、主机白名单与凭据边界。
-- **用 AI Agent 自动适配新服务（推荐）**：
-  - 直接下载完整插件开发 Skill 包（`v1.1.0`，含接口规范、连接器模板与一键校验签名脚本）：[下载 `adapt-sayit-provider-skill.zip`](https://sayit.henjihenji.com/skills/adapt-sayit-provider-skill.zip)
-  - 下载后发给你的 AI Agent（如 Antigravity、Codex、Claude Code 等），让它帮你安装 Skill 并自动适配想用的服务、产出可直接导入的 `.sayit` 文件。
-  - 仓库内已同步提供项目级 Skill（`.agents/skills/`、`.codex/skills/`、`.claude/skills/`）：[`SKILL.md`](.codex/skills/adapt-sayit-provider/SKILL.md) · [插件接口规范](.codex/skills/adapt-sayit-provider/references/plugin-api.md)
-
----
-
-## 🚀 快速上手
-
-1. **首次引导**：启动后按引导选择本地离线模型或配置常用在线服务，确认麦克风与听写快捷键。
-2. **听写与润色**：在任意软件输入框按下快捷键（或晃动鼠标呼出悬浮球）直接开口说话，说完自动润色上屏。
-3. **选区改写与智能助手**：框选一段文字说话即可原地改写/翻译；直接开口提问即可结合当前屏幕内容获得浮窗回答。
-4. **字幕校对与会议记录**：简易模式下在「字幕工具」生成字幕、开启系统内录双语实时字幕或对照波形精修并导出 `SRT` / `VTT`，在「录音转写」录制会议并生成纪要；切换专业模式后还可在「字幕」「转写 → 会议 / 文件 / 识别」使用完整高级配置。
-
----
-
-## 💻 系统要求
-
-| 项目 | 最低要求 | 推荐配置 |
+| 功能 | 状态 | 原因 |
 | --- | --- | --- |
-| **操作系统** | Windows 10 21H2+（64 位） / macOS 15.5+（Apple 芯片） | Windows 11 / macOS 15.5+（Apple 芯片） |
-| **内存** | 4 GB（仅在线模式） | 16 GB；本地润色模型建议 6 GB+ 独立显存或 16 GB 统一内存 |
-| **存储空间** | 300 MB（不含本地模型） | 2～6 GB（按需下载本地识别与润色模型） |
-| **硬件加速** | 普通麦克风 | 本地模型推理支持 Vulkan（Windows）与 Metal（macOS） |
+| 内置 AI 输入法（水杉 / TSF 候选条） | 不可用，设置入口已移除 | 仅 Windows 提供 TSF 宿主与安装器；Linux 没有对应的系统级输入法外壳，相关 Windows 代码已删除。 |
+| Apple 系统语音识别、macOS Vision OCR、Windows 系统 OCR | 已移除 | 依赖 macOS/Windows 系统 API；Linux 使用内置 PP-OCR 与在线/本地 ASR 模型。 |
+| 应用内自动更新 | 不可用 | 上游更新清单依赖上游私钥签名与 CNB/GitHub 镜像；本分支无对应发布渠道，请在 GitHub Releases 手动下载新包。 |
+| Spout2 字幕输出 | 不可用（保留空实现） | Spout2 为 Windows 专用；Linux 请使用 OBS 浏览器源或原生字幕条。 |
+| 最终草稿观察（注入后追踪原输入框） | 不可用 | 上游仅在 macOS 通过辅助功能 API 实现；Linux 暂无等价实现。 |
+| 系统级窗口特效/材质 | 不可用 | macOS 毛玻璃、Windows Acrylic/Mica 等系统 API 在 Linux 不存在；原生浮层使用自绘圆角与阴影。 |
+| Windows/macOS 快捷键（CapsLock 听写、Fn、Quartz 事件拦截等） | 不适用 | Linux 下 CapsLock 为系统大写锁定键，默认改用 `Ctrl + Shift + Space`，可在设置中修改。 |
+| 平台原生构建与发布 | 已删除 | 本分支只维护 Linux RPM/DEB 构建与 GitHub Release 流程。 |
 
----
+已知 Linux 环境边界：
 
-## 🛠️ 开发与构建
+- KDE Wayland 已实测；GNOME Wayland / 其他桌面依赖 xdg-desktop-portal，代码已实现但未在独立 GNOME 会话完整实测。
+- X11 会话有 EWMH/enigo/WebView 回退路径，但未在当前机器实测独立 X11 会话。
+- aarch64 构建路径与 sidecar 目标已保留，但未交叉构建或真机验证。
+- 原生浮层依赖支持 `wlr-layer-shell` 的合成器（KWin 支持）；不支持时自动回退 WebView。
+- 显示器热插拔或缩放变化后，原生浮层的屏幕信息需重启应用刷新。
+- 系统音频/静音依赖 `pw-cat`、`pactl`、`parec`、`wpctl` 等命令（由 PipeWire/PulseAudio 工具包提供）；缺失时对应功能报错但不会崩溃。
+- 未提供 AppImage；RPM 面向 Fedora 等使用 rpm 的发行版，DEB 面向 Debian/Ubuntu。
 
-本项目基于 Tauri 2 + Rust + React 构建。
+## 构建与运行
 
-### 环境要求
+依赖：Node.js 22+、Rust stable、Tauri 2 Linux 依赖、Vulkan 工具链（可选，用于本地推理 GPU）。
 
-- **Node.js** 22+（最低 18+）与 **npm**
-- **Rust** 稳定版工具链（2021 edition）
-- **Windows 完整构建**：安装 Vulkan SDK 并配置 `VULKAN_SDK`
-- **macOS 完整构建**：安装 Xcode Command Line Tools 与 `brew install opus`（构建 Apple 新语音引擎需 macOS 26 SDK）
-
-### 常用命令
+Fedora：
 
 ```bash
-git clone https://github.com/henjicc/say-it.git
-cd say-it
-npm install
-
-# 桌面端开发与打包
-npm run tauri:dev      # 启动完整桌面应用（前端固定端口 5155）
-npm run ui:dev         # 仅启动主界面前端
-npm run tauri:build    # 构建安装包（输出至 src-tauri/target/release/bundle/）
-
-# 官网与项目级 Skill
-npm run site:dev       # 启动官网本地预览（端口 5160）
-npm run site:build     # 同步 Skill 包并构建官网静态产物（site/dist/）
-npm run skills:sync    # 同步项目内 .codex / .agents / .claude Skill 并重新打包 ZIP
+sudo dnf install -y webkit2gtk4.1-devel gtk3-devel libappindicator-gtk3-devel \
+  librsvg2-devel alsa-lib-devel opus-devel vulkan-loader-devel glslc spirv-headers-devel \
+  rpm-build patchelf
+npm ci
+npm run tauri:dev
 ```
 
-### 项目结构
+Ubuntu / Debian：
 
-```text
-say-it/
-├── ui/                     # 桌面端 React 前端（简单 / 专业自适应工作台）
-├── src-tauri/              # Rust 后端与原生能力
-│   ├── crates/             # overlay-core / overlay-macos 原生悬浮窗库
-│   ├── llm-engine/         # 独立本地润色推理进程 sayit-llm
-│   ├── context-probe/      # Windows 上下文探针进程
-│   └── src/                # 领域服务、Tauri 命令、桌面原生交互与 QuickJS 插件运行时
-├── site/                   # 官方宣传页纯前端源码（自动部署至 Cloudflare Pages，https://sayit.henjihenji.com/）
-├── model-packs/            # 官方离线模型包清单与发布说明
-├── .agents/skills/         # 项目级 AI Agent Skill（与 .codex / .claude 自动同步）
-├── scripts/                # 构建、校验、Skill 同步、签名与发布脚本
-└── docs/                   # 设计规范、开发手册与工程经验沉淀
+```bash
+sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+  librsvg2-dev libasound2-dev libopus-dev libvulkan-dev glslc spirv-headers \
+  rpm patchelf
+npm ci
+npm run tauri:dev
 ```
 
----
+打包 RPM/DEB：
 
-## ❓ 常见问题
+```bash
+npm run tauri:build -- --bundles rpm,deb
+# 产物在 src-tauri/target/release/bundle/{rpm,deb}/
+```
 
-<details>
-<summary><strong>按快捷键说话没有反应怎么办？</strong></summary>
+本地整理引擎 `sayit-llm` 在 `npm run tauri:dev` / `tauri:build` 前自动构建；Linux 上检测到 `glslc`、Vulkan 头文件与 SPIRV-Headers 时启用 Vulkan，否则回退 CPU。可设置 `SAYIT_LLM_VULKAN=0` 强制 CPU 或 `SAYIT_LLM_VULKAN=1` 强制 Vulkan。
 
-打开「设置 → 通用 → 使用引导 → 环境状态」（简易模式下也可直接点击左下角状态栏）检查：是否已下载本地识别模型或配置好在线服务；系统是否已授予麦克风权限（macOS 还需「辅助功能」与「输入监控」权限）；快捷键是否与其他软件冲突。
+模型与插件可在应用内「模型与密钥」下载/安装，或从上游模型仓库获取兼容 `.sayit` 包。
 
-</details>
+## 测试
 
-<details>
-<summary><strong>macOS 打开安装包提示「无法验证开发者」或「已损坏」怎么办？</strong></summary>
+```bash
+npm run typecheck
+npm run test:ui
+npm run test:scripts
+npm run test:rust
+npm run check:private
+```
 
-说吧！是免费开源软件，macOS 安装包使用免费 ad-hoc 签名，未购买付费 Apple Developer 证书与公证。拖入「应用程序」后可在「系统设置 → 隐私与安全性」底部点击「仍要打开」，或在终端执行 `xattr -cr /Applications/说吧！.app` 清除隔离属性后即可正常打开。
+## 致谢与许可
 
-</details>
-
-<details>
-<summary><strong>本地润色模型需要什么配置？断网真的能用吗？</strong></summary>
-
-下载好本地识别模型与 `SayIt-Polish` 润色模型后可完全断网使用。`1.7B` 档建议 4 GB+ 显存，`4B` 推荐档建议 6 GB+ 显存或 16 GB 统一内存 Apple 芯片 Mac，`9B` 旗舰档建议 8 GB+ 显存。
-
-</details>
-
-<details>
-<summary><strong>实时字幕和字幕生成校对有什么区别？</strong></summary>
-
-实时字幕支持采集系统播放声（Loopback）或麦克风，边听边在桌面或 OBS 输出实时双语字幕；字幕生成校对用于导入本地音视频文件，在内置波形时间轴编辑器中逐句精修、文稿对齐并导出标准 `SRT` / `VTT`。
-
-</details>
-
----
-
-## 📄 许可证
-
-本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。
-
-- 第三方组件完整许可与开源致谢见 [`src-tauri/resources/licenses/`](src-tauri/resources/licenses/)。
-- 完整版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
-
----
-
-<div align="center">
-
-如果「说吧！」帮到了你，欢迎点一颗 Star 支持开源
-
-**说吧！ · 说了，就写好了**
-
-</div>
+感谢上游作者 [痕继痕迹](https://github.com/henjicc) 与所有贡献者；本项目基于 [henjicc/say-it](https://github.com/henjicc/say-it) 的 GPL-3.0 代码。Linux 适配修改同样以 GPL-3.0-only 发布。

@@ -61,19 +61,6 @@
     "isDefaultFile": true
   },
   {
-    "id": "apple-speech-transcriber-live",
-    "label": "Apple 系统本地识别",
-    "providerId": "apple-speech",
-    "category": "realtime",
-    "protocol": "builtin-macos-speech",
-    "supportsVocabulary": false,
-    "supportsAlignmentTimestamps": false,
-    "emitsPartialResults": true,
-    "scenes": ["dictationRealtime", "subtitles"],
-    "isDefaultRealtime": false,
-    "isDefaultFile": false
-  },
-  {
     "id": "seed-asr-realtime-2.0",
     "label": "Seed-ASR-Realtime-2.0",
     "providerId": "volcengine",

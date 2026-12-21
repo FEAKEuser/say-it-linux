@@ -1,13 +1,11 @@
 #[cfg(any(windows, target_os = "macos"))]
 mod cursor_overlay;
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod debug;
 mod dynamic;
 mod redact;
 mod references;
 #[cfg(windows)]
 mod dynamic_monitor;
-#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -25,7 +23,6 @@ mod uia_point;
 mod normalize;
 #[cfg(windows)]
 mod ocr;
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod ocr_layout;
 #[cfg(windows)]
 mod screen_capture;
@@ -44,7 +41,6 @@ use tokio::sync::oneshot::error::TryRecvError;
 
 const MAX_CONCURRENT_CAPTURES: usize = 4;
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub(crate) use debug::{
     request_debug_capture, reset_debug_capture, set_debug_capture_overrides, DEBUG_STATE_EVENT,
 };
@@ -68,7 +64,6 @@ pub(crate) fn foreground_is_screen_capture() -> bool {
     {
         windows::foreground_is_screen_capture()
     }
-    #[cfg(not(windows))]
     {
         false
     }
@@ -88,7 +83,6 @@ pub(crate) fn capture_window_screenshot_data_url(
     {
         macos::capture_window_screenshot_data_url(target, blocked_apps, max_side)
     }
-    #[cfg(target_os = "linux")]
     {
         linux::capture_window_screenshot_data_url(target, blocked_apps, max_side)
     }
@@ -119,7 +113,6 @@ pub(crate) fn capture_for_ime_context(
     {
         macos::MacActiveAppContextProvider.capture(target, blocked_apps, options, cancelled)
     }
-    #[cfg(target_os = "linux")]
     {
         linux::LinuxActiveAppContextProvider.capture(target, blocked_apps, options, cancelled)
     }
@@ -253,7 +246,6 @@ impl DictationContextCaptureHandle {
         if let Some(monitor) = &self.monitor {
             monitor.note_transcript(chars);
         }
-        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = chars;
     }
 
@@ -273,7 +265,6 @@ impl DictationContextCaptureHandle {
         };
         #[cfg(any(windows, target_os = "macos"))]
         let monitor_closed = self.monitor.as_ref().map(dynamic_monitor::DynamicMonitor::closed);
-        #[cfg(not(any(windows, target_os = "macos")))]
         let monitor_closed = None;
         ContextCaptureCancellation {
             capture_cancelled: cancelled,
@@ -378,7 +369,6 @@ impl ContextCaptureService {
             native.ocr = Some(receiver);
             InitialCapture::Eager(native)
         };
-        #[cfg(target_os = "linux")]
         let initial = {
             let _ = defer_ocr;
             let (reply, receiver) = oneshot::channel();
@@ -481,7 +471,6 @@ impl ContextCaptureService {
         }
     }
 
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     pub(crate) fn begin_debug_capture(
         &self,
         target: ActivationTarget,
@@ -521,7 +510,6 @@ impl ContextCaptureService {
         let fallback = windows::baseline_context(target, &blocked_apps, options.method);
         #[cfg(target_os = "macos")]
         let fallback = macos::baseline_context(target, &blocked_apps, options.method);
-        #[cfg(target_os = "linux")]
         let fallback = linux::baseline_context(target, &blocked_apps, options.method);
         #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         let fallback = CapturedActiveAppContext {
@@ -568,7 +556,6 @@ impl ContextCaptureService {
                 let provider = windows::WindowsActiveAppContextProvider;
                 #[cfg(target_os = "macos")]
                 let provider = macos::MacActiveAppContextProvider;
-                #[cfg(target_os = "linux")]
                 let provider = linux::LinuxActiveAppContextProvider;
                 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
                 let provider = unsupported::UnsupportedActiveAppContextProvider;
@@ -616,7 +603,6 @@ impl ContextCaptureService {
         }
     }
 
-    #[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
     pub(crate) async fn resolve(&self, handle: ContextCaptureHandle) -> CapturedActiveAppContext {
         let max_wait = handle.deadline.saturating_duration_since(handle.started);
         self.resolve_with_wait(handle, max_wait).await
@@ -945,7 +931,6 @@ pub(crate) fn activation_target() -> Option<ActivationTarget> {
     {
         macos::activation_target()
     }
-    #[cfg(target_os = "linux")]
     {
         linux::activation_target()
     }
@@ -970,7 +955,6 @@ pub(crate) fn activate_target(target: ActivationTarget) -> Result<(), String> {
     {
         macos::activate_target(target)
     }
-    #[cfg(target_os = "linux")]
     {
         linux::activate_target(target)
     }
@@ -1023,7 +1007,6 @@ pub(crate) fn target_accepts_rapid_click_input(
             && (cursor_is_ibeam || crate::macos_native::cursor_is_ibeam());
         return should_trigger_rapid_click_input(verdict, ibeam);
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (target, position);
         cursor_is_ibeam
@@ -1036,7 +1019,6 @@ pub(crate) fn rapid_click_timeout_fallback(cursor_is_ibeam: bool) -> bool {
     {
         return cursor_is_ibeam || crate::macos_native::cursor_is_ibeam();
     }
-    #[cfg(not(target_os = "macos"))]
     {
         cursor_is_ibeam
     }
@@ -1054,7 +1036,6 @@ pub(crate) fn focused_target_editability(target: ActivationTarget) -> Result<Opt
     {
         return macos::focused_target_editability(target);
     }
-    #[cfg(target_os = "linux")]
     {
         return crate::linux_native::a11y::focused_target_editability(target);
     }
@@ -1074,7 +1055,6 @@ pub(crate) fn target_is_sensitive(target: ActivationTarget) -> Result<bool, Stri
     {
         return crate::macos_native::focused_input_is_secure(target.process_id);
     }
-    #[cfg(target_os = "linux")]
     {
         return Ok(crate::linux_native::a11y::target_is_sensitive(target));
     }
@@ -1107,7 +1087,6 @@ pub(crate) fn inspect_target_for_injection(
             editable,
         });
     }
-    #[cfg(target_os = "linux")]
     {
         let is_sensitive = crate::linux_native::a11y::target_is_sensitive(target);
         let editable = if is_sensitive {
@@ -1140,7 +1119,6 @@ pub(crate) fn app_identity(target: ActivationTarget) -> Option<AppIdentity> {
     {
         macos::app_identity(target)
     }
-    #[cfg(target_os = "linux")]
     {
         linux::app_identity(target)
     }
@@ -1152,7 +1130,6 @@ pub(crate) fn app_identity(target: ActivationTarget) -> Option<AppIdentity> {
 
 /// 无活动窗口桥接的 Wayland 会话里按 AT-SPI 焦点解析前台软件身份。
 pub(crate) fn fallback_app_identity() -> Option<AppIdentity> {
-    #[cfg(target_os = "linux")]
     {
         linux::fallback_app_identity()
     }
@@ -1164,7 +1141,6 @@ pub(crate) fn fallback_app_identity() -> Option<AppIdentity> {
 
 /// 仅供无活动窗口桥接的 Wayland 会话采集上下文使用，不参与窗口激活与注入。
 pub(crate) fn targetless_context_target() -> Option<ActivationTarget> {
-    #[cfg(target_os = "linux")]
     {
         linux::targetless_context_target()
     }
@@ -1184,7 +1160,6 @@ pub(crate) fn list_running_apps() -> Vec<AppIdentity> {
     {
         macos::list_running_apps()
     }
-    #[cfg(target_os = "linux")]
     {
         linux::list_running_apps()
     }

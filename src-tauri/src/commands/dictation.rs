@@ -209,12 +209,6 @@ pub(crate) fn set_startup_settings(
     })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ClipboardDisposition {
-    RestorePrevious,
-    KeepResult,
-}
-
 pub(crate) async fn write_clipboard_text_inner(text: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         {
@@ -236,21 +230,8 @@ pub(crate) fn effective_inject_method(method: String, text: &str) -> String {
 
 /// 把文本注入当前拥有键盘焦点的窗口。
 /// - paste：备份剪贴板 → 写入文本 → 模拟平台粘贴键 → 还原剪贴板（更适合长中文）。
-/// - type：逐字 Unicode 模拟输入。
+/// - type：逐字 Unicode 模拟输入，不触碰剪贴板。
 pub(crate) async fn inject_text_inner(text: String, method: Option<String>) -> Result<(), String> {
-    inject_text_with_policy(text, method, ClipboardDisposition::RestorePrevious).await
-}
-
-/// 实际上屏的文字：结尾换行不输入，免得在聊天框里触发发送。
-pub(crate) fn delivered_text(text: &str) -> &str {
-    text.trim_end_matches(['\r', '\n'])
-}
-
-pub(crate) async fn inject_text_with_policy(
-    text: String,
-    method: Option<String>,
-    clipboard_disposition: ClipboardDisposition,
-) -> Result<(), String> {
     let started = std::time::Instant::now();
     let text = delivered_text(&text).to_string();
     if text.is_empty() {
@@ -260,47 +241,28 @@ pub(crate) async fn inject_text_with_policy(
     let char_count = text.chars().count();
     dlog!("[inject] 开始注入：方式={method}，{char_count} 字");
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        if clipboard_disposition == ClipboardDisposition::KeepResult {
-            // 逐字输入不经过剪贴板；不要先把结果写进去再输入。
-            if method == "type" {
-                {
-                    return crate::linux_native::input::type_text(&text);
-                }
-            }
-            crate::linux_native::clipboard::write_text(&text)?;
-            std::thread::sleep(Duration::from_millis(60));
-            return send_keep_result_paste_shortcut();
-        }
         if method == "type" {
-            {
-                return crate::linux_native::input::type_text(&text);
-            }
+            return crate::linux_native::input::type_text(&text);
         }
+        // paste 模式
+        let previous = crate::linux_native::clipboard::read_text().ok().flatten();
+        crate::linux_native::clipboard::write_text(&text)?;
+        // 给系统一点时间让剪贴板生效。
+        std::thread::sleep(Duration::from_millis(60));
 
+        let paste_result = crate::linux_native::input::paste_shortcut();
 
-
-        {
-            // paste 模式
-            let previous = crate::linux_native::clipboard::read_text().ok().flatten();
-            crate::linux_native::clipboard::write_text(&text)?;
-            // 给系统一点时间让剪贴板生效。
-            std::thread::sleep(Duration::from_millis(60));
-
-            let paste_result = send_paste_shortcut();
-
-            // 等目标窗口完成粘贴后再还原剪贴板，避免把内容清掉。发送失败时也要
-            // 立即还原，不能把识别结果意外留在用户剪贴板里。
-            if paste_result.is_ok() {
-                std::thread::sleep(Duration::from_millis(180));
-            }
-            if let Some(prev) = previous {
-                let _ = crate::linux_native::clipboard::write_text(&prev);
-            } else {
-                let _ = crate::linux_native::clipboard::clear();
-            }
-            paste_result
+        // 等目标窗口完成粘贴后再还原剪贴板，避免把内容清掉。发送失败时也要
+        // 立即还原，不能把识别结果意外留在用户剪贴板里。
+        if paste_result.is_ok() {
+            std::thread::sleep(Duration::from_millis(180));
         }
-
+        if let Some(prev) = previous {
+            let _ = crate::linux_native::clipboard::write_text(&prev);
+        } else {
+            let _ = crate::linux_native::clipboard::clear();
+        }
+        paste_result
     })
     .await
     .map_err(|e| format!("注入任务失败: {e}"))?;
@@ -312,16 +274,9 @@ pub(crate) async fn inject_text_with_policy(
     result
 }
 
-fn send_keep_result_paste_shortcut() -> Result<(), String> {
-    {
-        return crate::linux_native::input::paste_shortcut();
-    }
-}
-
-fn send_paste_shortcut() -> Result<(), String> {
-    {
-        return crate::linux_native::input::paste_shortcut();
-    }
+/// 实际上屏的文字：结尾换行不输入，免得在聊天框里触发发送。
+pub(crate) fn delivered_text(text: &str) -> &str {
+    text.trim_end_matches(['\r', '\n'])
 }
 
 #[cfg(test)]

@@ -151,7 +151,7 @@ export const MESSAGES: Record<Locale, SiteMessages> = {
         subtitle: "框选任意段落直接说出修改要求，润色、精简或翻译原地替换",
       },
       {
-        title: "随行智能助手，开口即答",
+        title: "智能助手，开口即答",
         subtitle: "自动读懂当前窗口与屏幕内容，随时开口提问，答案以原生浮窗贴近呈现",
       },
       {
@@ -271,7 +271,7 @@ export const MESSAGES: Record<Locale, SiteMessages> = {
     docTitle: "SayIt — More Than Voice Typing, All-in-One AI Voice Tool",
     backHome: "Back to Home",
     backHomeShort: "Home",
-    backHomeLabel: "Back to henjihenji.com",
+    backHomeLabel: "Back to henjicc.com",
     bilibiliLabel: "Bilibili Profile",
     heroBadgeLabel: "Open Source & Free",
     heroBadgeCta: "Star on GitHub",

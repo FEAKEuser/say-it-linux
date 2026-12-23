@@ -1,4 +1,19 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://sayit.henjihenji.com/sitemap.xml
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: https://henjicc.com/t/sayit/sitemap.xml

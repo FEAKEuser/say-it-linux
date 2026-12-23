@@ -1,6 +1,6 @@
 # SayIt Linux (说吧! Linux)
 
-SayIt Linux is a Linux-focused fork of the open-source desktop voice tool [SayIt](https://github.com/henjicc/say-it), based on upstream **v2.2.10** and licensed under **GPL-3.0-only**.
+SayIt Linux is a Linux-focused fork of the open-source desktop voice tool [SayIt](https://github.com/henjicc/say-it), based on upstream **v2.2.12** and licensed under **GPL-3.0-only**.
 
 - This repository: <https://github.com/FEAKEuser/say-it-linux>
 - Upstream repository: <https://github.com/henjicc/say-it>
@@ -10,7 +10,7 @@ SayIt Linux is a Linux-focused fork of the open-source desktop voice tool [SayIt
 
 - Upstream supports Windows and macOS and does not plan to support Linux. This fork is maintained independently for Linux and no longer targets upstream merges.
 - All Windows and macOS platform implementations, build scripts, packaging configs and CI jobs have been removed; only Linux (KDE Wayland first, X11 and xdg-desktop-portal fallbacks) is supported.
-- Shared business logic, model catalog, plugin protocol and UI from upstream v2.2.10 are retained, with Linux-native integrations added (KGlobalAccel/KWin fake input, wlroots layer-shell native overlays, AT-SPI, PipeWire/PulseAudio, portals).
+- Shared business logic, model catalog, plugin protocol and UI from upstream v2.2.12 are retained, with Linux-native integrations added (KGlobalAccel/KWin fake input, wlroots layer-shell native overlays, AT-SPI, PipeWire/PulseAudio, portals).
 - The app identifier remains `com.henjicc.sayit` so the data directory (`~/.local/share/com.henjicc.sayit`) and existing settings/models remain compatible.
 
 ## Supported features

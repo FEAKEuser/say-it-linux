@@ -68,8 +68,10 @@ pub(crate) fn is_native_tap_vk(vk: u16) -> bool {
     is_mouse_button_vk(vk) || is_media_key_vk(vk)
 }
 
+/// 本应用自行注入的按键标记。Windows 的 WH_MOUSE_LL 回调只保留 `dwExtraInfo` 低 32 位，
+/// 因此标记必须控制在 32 位内；Linux 不使用该标记，保留定义仅为与上游保持一致。
 #[cfg(not(target_os = "linux"))]
-pub(crate) const INTERNAL_EXTRA_INFO: usize = 0x5341_5949_544B;
+pub(crate) const INTERNAL_EXTRA_INFO: usize = 0x5341_5954;
 #[cfg(target_os = "macos")]
 const CONTEXT_DEBUG_SHORTCUT: &str = "Control+Shift+F8";
 const CONTEXT_DEBUG_SHORTCUT: &str = "Ctrl+Shift+F8";

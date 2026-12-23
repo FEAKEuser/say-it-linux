@@ -1,6 +1,6 @@
 # 说吧! Linux（SayIt Linux）
 
-SayIt Linux 是开源桌面语音工具 **「说吧! / SayIt」** 的 Linux 适配分支，基于上游 [henjicc/say-it](https://github.com/henjicc/say-it) **v2.2.10** 移植，保留 GPL-3.0 许可，聚焦 Linux 桌面（KDE Wayland 优先，X11 与 xdg-desktop-portal 回退）的听写、润色、字幕与助手体验。
+SayIt Linux 是开源桌面语音工具 **「说吧! / SayIt」** 的 Linux 适配分支，基于上游 [henjicc/say-it](https://github.com/henjicc/say-it) **v2.2.12** 移植，保留 GPL-3.0 许可，聚焦 Linux 桌面（KDE Wayland 优先，X11 与 xdg-desktop-portal 回退）的听写、润色、字幕与助手体验。
 
 - 本仓库：<https://github.com/FEAKEuser/say-it-linux>
 - 上游仓库：<https://github.com/henjicc/say-it>
@@ -8,9 +8,9 @@ SayIt Linux 是开源桌面语音工具 **「说吧! / SayIt」** 的 Linux 适�
 
 ## 与原仓库的关系
 
-- 上游项目主要支持 Windows 与 macOS，维护者目前不计划提供 Linux 支持；本仓库是从上游 v2.2.10 分叉出的独立 Linux 分支，后续不再向上游合并。
+- 上游项目主要支持 Windows 与 macOS，维护者目前不计划提供 Linux 支持；本仓库是从上游 v2.2.12 分叉出的独立 Linux 分支，后续不再向上游合并。
 - 本分支已**删除 Windows 与 macOS 平台实现、构建脚本、打包配置与 CI 任务**，仅保留并维护 Linux 目标；不再提供 `.exe` / `.dmg` / NSIS / macOS 签名公证产物。
-- 上游原有的跨平台业务逻辑、模型目录、插件协议与界面继续保留并跟随上游 v2.2.10；Linux 平台能力由本分支补充（KDE KGlobalAccel / KWin fake_input、Wayland layer-shell 原生浮层、AT-SPI、PipeWire/PulseAudio、xdg-desktop-portal 等）。
+- 上游原有的跨平台业务逻辑、模型目录、插件协议与界面继续保留并跟随上游 v2.2.12；Linux 平台能力由本分支补充（KDE KGlobalAccel / KWin fake_input、Wayland layer-shell 原生浮层、AT-SPI、PipeWire/PulseAudio、xdg-desktop-portal 等）。
 - 应用标识仍沿用 `com.henjicc.sayit`，数据目录（`~/.local/share/com.henjicc.sayit`）与已有配置/模型保持兼容。
 
 ## 已支持功能

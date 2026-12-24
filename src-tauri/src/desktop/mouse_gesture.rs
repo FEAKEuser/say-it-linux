@@ -16,6 +16,11 @@ const RAPID_CLICK_INTERVAL: Duration = Duration::from_millis(420);
 const RAPID_CLICK_PRESS_MAX: Duration = Duration::from_millis(350);
 const RAPID_CLICK_RADIUS: f64 = 12.0;
 const MONITOR_HEALTH_INTERVAL: Duration = Duration::from_secs(1);
+/// Wayland 核心协议只把指针事件派发给获得焦点或指针所在的应用，不提供全局监听；
+/// AT-SPI 的 DeviceEventListener 明确不支持 Wayland，KWin 的 `effects.mouseChanged`
+/// 只在合成器内的 effect 里可见且脚本化 effect 没有 D-Bus，因此这里只能退回 X11。
+const WAYLAND_UNSUPPORTED: &str = "Wayland 会话不向应用开放全局鼠标事件，鼠标手势仅 X11 会话可用；\
+如需用鼠标触发听写，请把鼠标按键映射为快捷键后改用全局热键";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -805,7 +810,7 @@ mod platform {
 
     pub(super) fn start(callback: Callback) -> Result<(), String> {
         if is_wayland_session() {
-            return Err("Wayland 会话不提供全局鼠标监听，鼠标手势仅在 X11 会话可用".into());
+            return Err(WAYLAND_UNSUPPORTED.into());
         }
         let _ = CALLBACK.set(callback);
         stop();
@@ -863,7 +868,7 @@ mod platform {
 
     pub(super) fn ensure_enabled() -> Result<(), String> {
         if is_wayland_session() {
-            return Err("Wayland 会话不提供全局鼠标监听，鼠标手势仅在 X11 会话可用".into());
+            return Err(WAYLAND_UNSUPPORTED.into());
         }
         if let Ok(error) = LAST_ERROR.lock() {
             if let Some(error) = error.clone() {

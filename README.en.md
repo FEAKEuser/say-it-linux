@@ -31,11 +31,11 @@ SayIt Linux is a Linux-focused fork of the open-source desktop voice tool [SayIt
 | Apple Speech, macOS Vision OCR, Windows system OCR | Removed | Platform system APIs removed; Linux uses built-in PP-OCR and online/local ASR. |
 | In-app auto-updater | Unavailable | Upstream manifests require upstream signing key and mirrors; download releases manually from GitHub. |
 | Spout2 subtitle output | Unavailable (no-op) | Windows-only; use OBS browser source or native subtitle overlay on Linux. |
-| Final-draft observation | Unavailable | Upstream implements it only on macOS via accessibility APIs. |
+| Final-draft observation | Unavailable | Reading the text field works (AT-SPI `Text` is available on Wayland), but confirming a send needs global Return/click events: AT-SPI `DeviceEventListener` is documented as unsupported on Wayland and the core Wayland protocol delivers no global input to apps, so only a "field cleared" heuristic remains, not implemented. |
 | System window materials (vibrancy/acrylic/Mica) | Unavailable | Not available on Linux; native overlays use software-drawn rounded surfaces. |
 | Windows/macOS shortcuts (CapsLock dictation, Fn, Quartz filters) | N/A | CapsLock is a system lock on Linux; default is `Ctrl + Shift + Space`. |
 
-Known Linux boundaries: KDE Wayland is tested; GNOME/portal paths are implemented but not fully verified on a GNOME session; X11 fallback is implemented but untested in an isolated X11 session; aarch64 build paths are kept but not cross-built/verified; overlays need `wlr-layer-shell` (KWin works) and fall back to WebView otherwise; monitor hotplug/scale changes require restart; external audio tools (`pw-cat`/`pactl`/`parec`/`wpctl`) are required for system audio/mute; no AppImage is produced.
+Known Linux boundaries: KDE Wayland is tested; GNOME/portal paths are implemented but not fully verified on a GNOME session; X11 fallback is implemented but untested in an isolated X11 session; aarch64 build paths are kept but not cross-built/verified; overlays need `wlr-layer-shell` (KWin works) and fall back to WebView otherwise; monitor hotplug/scale changes require restart; mouse gestures and rapid-click detection are X11-only because Wayland never delivers global input to apps (AT-SPI `DeviceEventListener` is unsupported on Wayland, and KWin's `effects.mouseChanged` is visible only inside compositor effects, which have no D-Bus channel) — on Wayland map a mouse button to a shortcut and use the global hotkey instead; external audio tools (`pw-cat`/`pactl`/`parec`/`wpctl`) are required for system audio/mute; no AppImage is produced.
 
 ## Build
 

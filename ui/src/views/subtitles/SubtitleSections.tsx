@@ -22,7 +22,6 @@ import { useAsrUsageIssue, useOfferedAsrOptions } from "@/features/models/usage"
 
 const systemAudioSupported = isWindows || isMacOS || isLinux;
 const SUBTITLE_SCENES = ["subtitles"];
-const systemAudioSupportsDeviceSelection = isWindows;
 
 export function SubtitleShortcutRow() {
   const t = useT();
@@ -86,8 +85,8 @@ export function SubtitleSourceRow() {
         {inputs.map((device) => (
           <option key={`in:${device.name}`} value={buildSubtitleSource("mic", device.name)}>{device.label ?? device.name}</option>
         ))}
-        {systemAudioSupportsDeviceSelection && outputs.length > 0 && <option value="__group_outputs" disabled>{t("subtitles.section.groupOutputs")}</option>}
-        {systemAudioSupportsDeviceSelection && outputs.map((device) => (
+        {outputs.length > 0 && <option value="__group_outputs" disabled>{t("subtitles.section.groupOutputs")}</option>}
+        {outputs.map((device) => (
           <option key={`out:${device.name}`} value={buildSubtitleSource("system", device.name)}>{device.label ?? device.name}</option>
         ))}
       </Select>

@@ -119,6 +119,10 @@ pub(crate) fn pulse_sources() -> Option<Vec<PulseNode>> {
     pulse_nodes("sources")
 }
 
+pub(crate) fn pulse_sinks() -> Option<Vec<PulseNode>> {
+    pulse_nodes("sinks")
+}
+
 pub(crate) fn pulse_source_exists(name: &str) -> Option<bool> {
     let sources = pulse_sources()?;
     Some(sources.iter().any(|source| source.name == name))

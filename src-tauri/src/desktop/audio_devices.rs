@@ -16,9 +16,29 @@ pub(crate) struct AudioDeviceList {
     pub(crate) outputs: Vec<AudioDeviceInfo>,
 }
 
-// 音频设备枚举会触发系统 WASAPI/CoreAudio 查询，放到异步命令线程避免阻塞主窗口 UI 消息循环。
+fn pulse_node_info(node: crate::desktop::linux_audio::PulseNode) -> AudioDeviceInfo {
+    AudioDeviceInfo {
+        label: (node.description != node.name).then_some(node.description),
+        name: node.name,
+        is_default: node.is_default,
+    }
+}
+
+// 设备枚举要起 pactl/cpal 查询，放到异步命令线程避免阻塞主窗口 UI 消息循环。
 #[tauri::command(async)]
 pub(crate) fn list_audio_devices() -> Result<AudioDeviceList, String> {
+    if let Some(sources) = crate::desktop::linux_audio::pulse_sources() {
+        // 播放设备必须与监听源同源：字幕按 sink 名采集（pw-cat --target / parec --device），
+        // cpal 在 Linux 只能看到 ALSA 设备名，拿它拼不出合法的 monitor 源。
+        let outputs = crate::desktop::linux_audio::pulse_sinks()
+            .map(|sinks| sinks.into_iter().map(pulse_node_info).collect())
+            .unwrap_or_default();
+        return Ok(AudioDeviceList {
+            inputs: sources.into_iter().map(pulse_node_info).collect(),
+            outputs,
+        });
+    }
+
     let host = cpal::default_host();
     let default_output_name = host
         .default_output_device()
@@ -33,18 +53,6 @@ pub(crate) fn list_audio_devices() -> Result<AudioDeviceList, String> {
             name,
         })
         .collect();
-
-    if let Some(sources) = crate::desktop::linux_audio::pulse_sources() {
-        let inputs = sources
-            .into_iter()
-            .map(|node| AudioDeviceInfo {
-                label: (node.description != node.name).then_some(node.description),
-                name: node.name,
-                is_default: node.is_default,
-            })
-            .collect();
-        return Ok(AudioDeviceList { inputs, outputs });
-    }
 
     let default_input_name = host
         .default_input_device()

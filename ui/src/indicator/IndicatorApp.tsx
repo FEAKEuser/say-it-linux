@@ -253,6 +253,7 @@ export function IndicatorApp() {
   const t = useT();
   const [phase, setPhase] = useState<Phase>("hidden");
   const [mode, setMode] = useState<IndicatorMode>("dictation");
+  const [dictationShowWaveform, setDictationShowWaveform] = useState(true);
   const [subtitleConfig, setSubtitleConfig] = useState<SubtitleConfig>({});
   const [subtitleLocked, setSubtitleLocked] = useState(false);
   const [waveform, setWaveform] = useState({ active: false, level: 0, peaks: [] as number[] });
@@ -306,8 +307,9 @@ export function IndicatorApp() {
     setWaveform({ active: true, level: floatingOrbWaveScale(Number(payload.level) || 0), peaks });
   }, true, "dictation-indicator");
 
-  const configReady = useTauriEvent<{ mode?: IndicatorMode; subtitle?: SubtitleConfig }>(EVT.indicatorConfig, (payload) => {
+  const configReady = useTauriEvent<{ mode?: IndicatorMode; showWaveform?: boolean; subtitle?: SubtitleConfig }>(EVT.indicatorConfig, (payload) => {
     setMode(payload.mode || "dictation");
+    if (payload.mode !== "subtitle") setDictationShowWaveform(payload.showWaveform !== false);
     if (payload.subtitle) setSubtitleConfig(payload.subtitle);
     if (payload.mode !== "subtitle") setSubtitleLocked(false);
   }, true, undefined, true);
@@ -353,7 +355,9 @@ export function IndicatorApp() {
   const visible = phase !== "hidden";
   const isNoMotion = mode === "subtitle" && subtitleConfig.motionEnabled === false;
   const isNoFade = mode === "subtitle" && subtitleConfig.fadeEnabled === false;
-  const showWaveform = mode === "dictation" && phase === "recording" && waveform.active;
+  const showWaveform = mode === "dictation" && dictationShowWaveform && phase === "recording" && waveform.active;
+  // 关闭波形时原生胶囊连「处理中」扫描条一起隐藏，只留实时文字预览。
+  const hideDictationPill = mode === "dictation" && !dictationShowWaveform;
   const waveformBars = resampleWaveLevels(waveform.peaks, waveform.level);
   const showTranslationRow =
     mode === "subtitle" && subtitleConfig.translationEnabled && subtitleConfig.translationLayout === "bilingual";
@@ -489,7 +493,7 @@ export function IndicatorApp() {
           <span>{t("assistant.indicator.fallback")}</span>
         </div>
       )}
-      {pillPhase !== "subtitle" && pillPhase !== "fallback" && (
+      {pillPhase !== "subtitle" && pillPhase !== "fallback" && !hideDictationPill && (
         <div className={`pill ${pillVisualPhase}${showWaveform ? " pill-wave" : ""}`} id="pill">
           {showWaveform ? (
             <OrbWaveform levels={waveformBars} variant="dense" />

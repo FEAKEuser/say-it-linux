@@ -1287,7 +1287,7 @@ async fn start_session(
         .as_ref()
         .is_some_and(|request| request.follow_up);
     let cursor_capsule = uses_cursor_capsule(assistant_request.as_ref());
-    let current_target = (!trigger.is_floating_orb() && !cfg!(feature = "performance-acceptance"))
+    let current_target = (!trigger.is_floating_orb())
         .then(crate::active_app_context::activation_target)
         .flatten();
     let activation_target = select_activation_target(trigger, activation_target, current_target);
@@ -4085,16 +4085,9 @@ async fn finalize(app: AppHandle, epoch: u64) {
             }
         }
     }
-    #[cfg(feature = "performance-acceptance")]
-    let acceptance_delivery = {
-        super::performance_acceptance::capture_dictation_output(&processed);
-        true
-    };
-    #[cfg(not(feature = "performance-acceptance"))]
-    let acceptance_delivery = false;
     // 普通听写在粘贴前就收起胶囊，结束音跟着在那里发出，收尾处不再重复。
     let mut end_cue_played = false;
-    let injection_result = if acceptance_delivery || processed.is_empty() {
+    let injection_result = if processed.is_empty() {
         Ok(())
     } else if trigger.is_floating_orb() {
         if !trigger.target_confirmed() {
@@ -5471,21 +5464,23 @@ pub(crate) fn apply_cue_output(app: &AppHandle) {
     crate::desktop::configure_cue_output(prefs.cue_enabled, hold);
 }
 
-/// 将已保存的听写预览位置与波形胶囊开关同步到原生听写指示器。
-pub(crate) fn apply_indicator_style(app: &AppHandle) {
-    let prefs = app
-        .state::<RuntimeState>()
+/// 听写预览位置（"bottom" | "cursor"）与波形胶囊开关；WebView 与原生两条指示器路径共用。
+pub(crate) fn indicator_style(app: &AppHandle) -> (String, bool) {
+    app.state::<RuntimeState>()
         .app_settings
         .lock()
         .ok()
         .and_then(|settings| {
             serde_json::from_value::<DictationPrefs>(settings.dictation_prefs.clone()).ok()
-        });
-    let Some(prefs) = prefs else { return };
-    crate::desktop::native_indicator_set_style(
-        &prefs.indicator_position,
-        prefs.indicator_show_waveform,
-    );
+        })
+        .map(|prefs| (prefs.indicator_position, prefs.indicator_show_waveform))
+        .unwrap_or_else(|| (default_indicator_position(), true))
+}
+
+/// 将已保存的听写预览位置与波形胶囊开关同步到原生听写指示器。
+pub(crate) fn apply_indicator_style(app: &AppHandle) {
+    let (position, show_waveform) = indicator_style(app);
+    crate::desktop::native_indicator_set_style(&position, show_waveform);
 }
 
 /// 按麦克风保活设置同步空闲采集流：

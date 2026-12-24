@@ -68,6 +68,74 @@ fn place_indicator_window(
     }
 }
 
+/// 鼠标锚定模式下，可见内容与指针之间的上下留白；与原生指示器保持一致。
+const CURSOR_GAP_ABOVE: f64 = 18.0;
+/// 听写预览内容距窗口底边的透明内边距（`indicator.css` 的 `#wrap` 下 padding）。
+const WRAP_PADDING_BOTTOM: f64 = 24.0;
+
+/// 把听写预览贴在鼠标指针上方；贴近屏幕边缘时退化为整窗裁剪到当前显示器内。
+fn place_indicator_window_near_cursor(
+    window: &tauri::WebviewWindow,
+    width: f64,
+    height: f64,
+) {
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+    let app = window.app_handle();
+    let Ok(cursor) = app.cursor_position() else {
+        place_indicator_window(window, width, height, "bottom", DICTATION_INDICATOR_OFFSET_Y);
+        return;
+    };
+    let monitor = app
+        .monitor_from_point(cursor.x, cursor.y)
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten());
+    let Some(monitor) = monitor else { return };
+    let scale = monitor.scale_factor();
+    let win_w = (width * scale) as i32;
+    let win_h = (height * scale) as i32;
+    let margin = monitor.position();
+    let size = monitor.size();
+    let content_bottom_px = win_h - (WRAP_PADDING_BOTTOM * scale) as i32;
+    let x = (cursor.x as i32 - win_w / 2)
+        .clamp(margin.x, (margin.x + size.width as i32 - win_w).max(margin.x));
+    // 内容底边停在指针上方 CURSOR_GAP_ABOVE 处，窗口再往上让出 wrap 的下内边距。
+    let y = (cursor.y as i32 - (CURSOR_GAP_ABOVE * scale) as i32 - content_bottom_px)
+        .clamp(margin.y, (margin.y + size.height as i32 - win_h).max(margin.y));
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+/// 听写态进入前的共用摆位与清场：按用户设置贴底或贴指针，并清空上一轮残留的文本/波形通道。
+fn reset_dictation_indicator(window: &tauri::WebviewWindow) {
+    let (position, show_waveform) =
+        crate::application::dictation::indicator_style(window.app_handle());
+    if position == "cursor" {
+        place_indicator_window_near_cursor(
+            window,
+            DEFAULT_INDICATOR_WIDTH,
+            DEFAULT_INDICATOR_HEIGHT,
+        );
+    } else {
+        place_indicator_window(
+            window,
+            DEFAULT_INDICATOR_WIDTH,
+            DEFAULT_INDICATOR_HEIGHT,
+            "bottom",
+            DICTATION_INDICATOR_OFFSET_Y,
+        );
+    }
+    let _ = window.emit(
+        "dictation-indicator-config",
+        json!({ "mode": "dictation", "showWaveform": show_waveform }),
+    );
+    let _ = window.emit("dictation-indicator-text", json!({ "text": "", "fade": false }));
+    let _ = window.emit("dictation-indicator-translation", json!({ "text": "" }));
+    let _ = window.emit(
+        "dictation-indicator-waveform",
+        json!({ "active": false, "level": 0, "peaks": [] }),
+    );
+}
+
 /// 新建的指示器 WebView 要先注册事件监听器，这段时间内发给它的事件会丢失。
 const INDICATOR_LISTENER_GRACE: Duration = Duration::from_millis(100);
 static INDICATOR_CREATED_AT: Mutex<Option<Instant>> = Mutex::new(None);
@@ -149,19 +217,10 @@ pub(crate) fn prepare_dictation_indicator(app: &tauri::AppHandle) -> Result<(), 
         return Ok(());
     }
     let window = ensure_indicator_window(app)?;
-    let _ = window.emit("dictation-indicator-config", json!({ "mode": "dictation" }));
+    reset_dictation_indicator(&window);
     let _ = window.emit(
         "dictation-indicator-error",
         json!({ "message": "", "canUseRawText": false }),
-    );
-    let _ = window.emit(
-        "dictation-indicator-text",
-        json!({ "text": "", "fade": false }),
-    );
-    let _ = window.emit("dictation-indicator-translation", json!({ "text": "" }));
-    let _ = window.emit(
-        "dictation-indicator-waveform",
-        json!({ "active": false, "level": 0, "peaks": [] }),
     );
     Ok(())
 }
@@ -357,7 +416,7 @@ pub(crate) fn show_dictation_indicator_error(
             let Some(window) = app.get_webview_window(DICTATION_INDICATOR_LABEL) else {
                 return;
             };
-            let _ = window.emit("dictation-indicator-config", json!({ "mode": "dictation" }));
+            reset_dictation_indicator(&window);
             let _ = window.emit(
                 "dictation-indicator-error",
                 json!({ "message": message, "canUseRawText": can_use_raw_text }),
@@ -365,23 +424,7 @@ pub(crate) fn show_dictation_indicator_error(
             let _ = window.emit("dictation-indicator-state", json!({ "state": "error" }));
         });
     }
-    place_indicator_window(
-        &window,
-        DEFAULT_INDICATOR_WIDTH,
-        DEFAULT_INDICATOR_HEIGHT,
-        "bottom",
-        DICTATION_INDICATOR_OFFSET_Y,
-    );
-    let _ = window.emit("dictation-indicator-config", json!({ "mode": "dictation" }));
-    let _ = window.emit(
-        "dictation-indicator-text",
-        json!({ "text": "", "fade": false }),
-    );
-    let _ = window.emit("dictation-indicator-translation", json!({ "text": "" }));
-    let _ = window.emit(
-        "dictation-indicator-waveform",
-        json!({ "active": false, "level": 0, "peaks": [] }),
-    );
+    reset_dictation_indicator(&window);
     let _ = crate::desktop::set_ignore_cursor_events(&window, false);
     raise_indicator_window(&window);
     let _ = window.emit(
@@ -447,23 +490,7 @@ pub(crate) fn show_dictation_indicator_clipboard_fallback(
         return Ok(());
     }
     let window = ensure_indicator_window(app)?;
-    place_indicator_window(
-        &window,
-        DEFAULT_INDICATOR_WIDTH,
-        DEFAULT_INDICATOR_HEIGHT,
-        "bottom",
-        DICTATION_INDICATOR_OFFSET_Y,
-    );
-    let _ = window.emit("dictation-indicator-config", json!({ "mode": "dictation" }));
-    let _ = window.emit(
-        "dictation-indicator-text",
-        json!({ "text": "", "fade": false }),
-    );
-    let _ = window.emit("dictation-indicator-translation", json!({ "text": "" }));
-    let _ = window.emit(
-        "dictation-indicator-waveform",
-        json!({ "active": false, "level": 0, "peaks": [] }),
-    );
+    reset_dictation_indicator(&window);
     let _ = crate::desktop::set_ignore_cursor_events(&window, true);
     raise_indicator_window(&window);
     let _ = window.emit("dictation-indicator-state", json!({ "state": "fallback" }));

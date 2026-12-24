@@ -111,6 +111,24 @@ describe("dictation indicator presentation", () => {
     expect(view.container.querySelector(".fresh")?.textContent).toBe("很好");
   });
 
+  it("hides the waveform capsule while keeping the text preview when the setting is off", () => {
+    const view = render(<IndicatorApp />);
+
+    act(() => eventHandlers.get(EVT.indicatorConfig)?.({ mode: "dictation", showWaveform: false }));
+    act(() => eventHandlers.get(EVT.indicatorState)?.({ state: "recording" }));
+    act(() => eventHandlers.get(EVT.indicatorWaveform)?.({ active: true, level: 0.3, peaks: [0.2, 0.3] }));
+
+    expect(view.container.querySelector("#pill")).not.toBeInTheDocument();
+    expect(view.container.querySelector("#text")).not.toBeNull();
+
+    act(() => eventHandlers.get(EVT.indicatorState)?.({ state: "processing" }));
+    expect(view.container.querySelector("#pill")).not.toBeInTheDocument();
+
+    act(() => eventHandlers.get(EVT.indicatorConfig)?.({ mode: "dictation", showWaveform: true }));
+    act(() => eventHandlers.get(EVT.indicatorState)?.({ state: "recording" }));
+    expect(view.container.querySelector("#pill")).not.toBeNull();
+  });
+
   it("presents clipboard delivery as guidance instead of an error", () => {
     const view = render(<IndicatorApp />);
 

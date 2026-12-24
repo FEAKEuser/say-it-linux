@@ -351,6 +351,14 @@ fn qt_key_code(token: &str) -> Option<u32> {
         "NumpadDecimal" => Some(0x2e),
         "NumpadDivide" => Some(0x2f),
         "NumpadEqual" => Some(0x3d),
+        // Qt::Key_VolumeDown/VolumeMute/VolumeUp 与 Qt::Key_MediaPlay/Stop/Previous/Next/Record。
+        "AudioVolumeDown" => Some(0x0100_0070),
+        "AudioVolumeMute" => Some(0x0100_0071),
+        "AudioVolumeUp" => Some(0x0100_0072),
+        "MediaPlayPause" => Some(0x0100_0080),
+        "MediaStop" => Some(0x0100_0081),
+        "MediaTrackPrevious" => Some(0x0100_0082),
+        "MediaTrackNext" => Some(0x0100_0083),
         _ => None,
     };
     if named.is_some() {
@@ -394,5 +402,15 @@ mod tests {
             Some(0x0600_0060)
         );
         assert_eq!(parse_accelerator("Control+Shift+NotAKey"), None);
+    }
+
+    #[test]
+    fn parses_media_keys() {
+        assert_eq!(parse_accelerator("MediaPlayPause"), Some(0x0100_0080));
+        assert_eq!(parse_accelerator("AudioVolumeUp"), Some(0x0100_0072));
+        assert_eq!(
+            parse_accelerator("Control+MediaTrackNext"),
+            Some(0x0500_0083)
+        );
     }
 }

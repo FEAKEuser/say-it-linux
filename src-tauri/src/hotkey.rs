@@ -849,18 +849,14 @@ pub fn code_to_vk(code: &str) -> Option<u16> {
         "MouseX3" => Some(VK_MOUSE_X3),
         #[cfg(target_os = "macos")]
         "MouseX4" => Some(VK_MOUSE_X4),
-        #[cfg(target_os = "macos")]
-        "AudioVolumeMute" => Some(VK_VOLUME_MUTE),
-        #[cfg(target_os = "macos")]
-        "AudioVolumeDown" => Some(VK_VOLUME_DOWN),
-        #[cfg(target_os = "macos")]
-        "AudioVolumeUp" => Some(VK_VOLUME_UP),
-        #[cfg(target_os = "macos")]
-        "MediaTrackNext" => Some(VK_MEDIA_NEXT_TRACK),
-        #[cfg(target_os = "macos")]
-        "MediaTrackPrevious" => Some(VK_MEDIA_PREV_TRACK),
-        #[cfg(target_os = "macos")]
-        "MediaPlayPause" => Some(VK_MEDIA_PLAY_PAUSE),
+        // 媒体键：Linux 下由 KGlobalAccel 按 Qt 媒体键注册，前端录制器也允许捕获这些键码。
+        "AudioVolumeMute" => Some(0xAD),
+        "AudioVolumeDown" => Some(0xAE),
+        "AudioVolumeUp" => Some(0xAF),
+        "MediaTrackNext" => Some(0xB0),
+        "MediaTrackPrevious" => Some(0xB1),
+        "MediaStop" => Some(0xB2),
+        "MediaPlayPause" => Some(0xB3),
         "NumLock" => Some(0x90),
         "Space" => Some(0x20),
         "Enter" => Some(0x0d),
@@ -1658,6 +1654,13 @@ pub(crate) fn shortcut_string(vk: u16, mods: u8) -> Option<String> {
         0x13 => "Pause".to_string(),
         0x2c => "PrintScreen".to_string(),
         0x90 => "NumLock".to_string(),
+        0xad => "AudioVolumeMute".to_string(),
+        0xae => "AudioVolumeDown".to_string(),
+        0xaf => "AudioVolumeUp".to_string(),
+        0xb0 => "MediaTrackNext".to_string(),
+        0xb1 => "MediaTrackPrevious".to_string(),
+        0xb2 => "MediaStop".to_string(),
+        0xb3 => "MediaPlayPause".to_string(),
         0x60..=0x69 => format!("Numpad{}", vk - 0x60),
         0x6a => "NumpadMultiply".to_string(),
         0x6b => "NumpadAdd".to_string(),
@@ -1698,6 +1701,13 @@ mod tests {
             ("NumLock", "NumLock"),
             ("F20", "F20"),
             ("F24", "F24"),
+            ("MediaPlayPause", "MediaPlayPause"),
+            ("MediaStop", "MediaStop"),
+            ("MediaTrackNext", "MediaTrackNext"),
+            ("MediaTrackPrevious", "MediaTrackPrevious"),
+            ("AudioVolumeMute", "AudioVolumeMute"),
+            ("AudioVolumeDown", "AudioVolumeDown"),
+            ("AudioVolumeUp", "AudioVolumeUp"),
         ] {
             let vk = code_to_vk(code).expect("supported browser key code");
             let shortcut = shortcut_string(vk, 0).expect("portable shortcut string");

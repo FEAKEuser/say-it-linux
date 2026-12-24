@@ -35,7 +35,7 @@ Linux 分支删除了 Windows/macOS 专属实现，以下能力与上游存在�
 | Spout2 字幕输出 | 不可用（保留空实现） | Spout2 为 Windows 专用；Linux 请使用 OBS 浏览器源或原生字幕条。 |
 | 最终草稿观察（注入后追踪原输入框） | 不可用 | 上游仅在 macOS 通过辅助功能 API 实现；Linux 暂无等价实现。 |
 | 系统级窗口特效/材质 | 不可用 | macOS 毛玻璃、Windows Acrylic/Mica 等系统 API 在 Linux 不存在；原生浮层使用自绘圆角与阴影。 |
-| Windows/macOS 快捷键（CapsLock 听写、Fn、Quartz 事件拦截等） | 不适用 | Linux 下 CapsLock 为系统大写锁定键，默认改用 `Ctrl + Shift + Space`，可在设置中修改。 |
+| Windows/macOS 快捷键（CapsLock 听写、Fn、Quartz 事件拦截等） | 不适用 | Linux 下 CapsLock 为系统大写锁定键，默认改用 `Ctrl + Shift + Space`，可在设置中修改；媒体键与音量键在 KDE 会话经 KGlobalAccel 注册。 |
 | 平台原生构建与发布 | 已删除 | 本分支只维护 Linux RPM/DEB 构建与 GitHub Release 流程。 |
 
 已知 Linux 环境边界：
@@ -44,6 +44,7 @@ Linux 分支删除了 Windows/macOS 专属实现，以下能力与上游存在�
 - X11 会话有 EWMH/enigo/WebView 回退路径，但未在当前机器实测独立 X11 会话。
 - aarch64 构建路径与 sidecar 目标已保留，但未交叉构建或真机验证。
 - 原生浮层依赖支持 `wlr-layer-shell` 的合成器（KWin 支持）；不支持时自动回退 WebView。
+- 鼠标手势与连点检测需要读取全局鼠标事件，仅 X11 会话可用；Wayland 下设置页会明确提示不可用。
 - 显示器热插拔或缩放变化后，原生浮层的屏幕信息需重启应用刷新。
 - 系统音频/静音依赖 `pw-cat`、`pactl`、`parec`、`wpctl` 等命令（由 PipeWire/PulseAudio 工具包提供）；缺失时对应功能报错但不会崩溃。
 - 未提供 AppImage；RPM 面向 Fedora 等使用 rpm 的发行版，DEB 面向 Debian/Ubuntu。

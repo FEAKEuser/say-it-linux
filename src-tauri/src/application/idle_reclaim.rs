@@ -1,11 +1,6 @@
 //! 资源释放事件触发一次延迟回收；Linux 分支不做堆管理器回收，仅保留空闲判定接口。
 use tauri::AppHandle;
 
-#[cfg(feature = "performance-acceptance")]
-pub(crate) fn acceptance_stats() -> serde_json::Value {
-    serde_json::Value::Null
-}
-
 /// 只合并释放通知，Linux 无系统堆缓存回收，保持空实现。
 pub(crate) fn request(_app: &AppHandle) {}
 

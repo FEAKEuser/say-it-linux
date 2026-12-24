@@ -337,8 +337,6 @@ enum PreparedBackendMic {
         config: cpal::SupportedStreamConfig,
         fallback: bool,
     },
-    #[cfg(feature = "performance-acceptance")]
-    None,
     Pulse {
         source: Option<String>,
         fallback: bool,
@@ -381,11 +379,6 @@ impl BackendMicCapture {
 fn prepare_backend_mic_input(
     requested: &Option<String>,
 ) -> Result<PreparedBackendMic, String> {
-    #[cfg(feature = "performance-acceptance")]
-    if requested.as_deref() == Some("__sayit_acceptance__") {
-        // 隔离验收仅替代设备输入，下面的 worker、绑定、尾包与停止路径照常运行。
-        return Ok(PreparedBackendMic::None);
-    }
     let host = cpal::default_host();
     if let Some(name) = requested.as_deref() {
         if crate::desktop::linux_audio::pulse_source_exists(name) == Some(true) {
@@ -493,8 +486,6 @@ pub(crate) fn start_backend_mic_inner(
             config.channels().max(1) as usize,
             *fallback,
         ),
-        #[cfg(feature = "performance-acceptance")]
-        PreparedBackendMic::None => (48_000, 1, false),
         PreparedBackendMic::Pulse { fallback, .. } => (48_000, 1, *fallback),
     };
     let resolved_device_name = if fallback { None } else { requested.clone() };
@@ -535,8 +526,6 @@ pub(crate) fn start_backend_mic_inner(
                         .map_err(|error| format!("启动麦克风输入流失败: {error}"))?;
                     Ok(BackendMicCapture::Stream(Some(stream)))
                 }
-                #[cfg(feature = "performance-acceptance")]
-                PreparedBackendMic::None => Ok(BackendMicCapture::Stream(None)),
                 PreparedBackendMic::Pulse { source, .. } => {
                     let (child, stdout, program) =
                         super::linux_audio::spawn_record_process(source.as_deref(), 1)?;

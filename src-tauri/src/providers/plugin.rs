@@ -394,7 +394,7 @@ pub fn load_registry(app: &tauri::AppHandle) -> Result<PluginRegistry, String> {
     load_registry_from_with_trust(&plugins_dir(app)?, &trusted)
 }
 
-#[cfg(any(test, feature = "performance-acceptance"))]
+#[cfg(test)]
 pub fn load_registry_from(root: &Path) -> Result<PluginRegistry, String> {
     load_registry_from_with_trust(root, &HashMap::new())
 }

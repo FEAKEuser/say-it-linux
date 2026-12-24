@@ -15,9 +15,6 @@ use crate::temporary_audio::TemporaryFile;
 
 const WAVE_POINTS: usize = 860;
 
-#[cfg(feature = "performance-acceptance")]
-mod acceptance;
-
 #[derive(Default)]
 pub(crate) struct AudioLabRuntime {
     state: Mutex<AudioLabState>,

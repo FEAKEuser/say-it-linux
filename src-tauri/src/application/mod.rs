@@ -28,8 +28,6 @@ pub(crate) mod mcp_bridge;
 pub(crate) mod meeting;
 pub(crate) mod model_residency;
 pub(crate) mod performance;
-#[cfg(feature = "performance-acceptance")]
-pub(crate) mod performance_acceptance;
 pub(crate) mod official_models;
 pub(crate) mod plugin_management;
 pub(crate) mod settings;

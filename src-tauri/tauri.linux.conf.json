@@ -54,7 +54,8 @@
           "fontconfig",
           "shared-mime-info",
           "vulkan-loader",
-          "wl-clipboard"
+          "wl-clipboard",
+          "libayatana-appindicator-gtk3"
         ],
         "desktopTemplate": "linux/say-it-linux.desktop",
         "postInstallScript": "linux/post-install.sh",

@@ -6,12 +6,12 @@
 //! 其余情况（系统默认或纯 ALSA 设备名）继续走 `cpal`。
 
 use std::collections::VecDeque;
-use std::io::Write;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStderr, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
@@ -23,6 +23,8 @@ const MAX_BUFFER_SECONDS: usize = 6;
 const EXTERNAL_SAMPLE_RATE: u32 = 48_000;
 const EXTERNAL_CHANNELS: usize = 1;
 const FEED_CHUNK_SAMPLES: usize = 2048;
+const EARLY_EXIT_PROBE_TIMEOUT: Duration = Duration::from_millis(150);
+const STDERR_CAPTURE_LIMIT: usize = 4096;
 
 #[derive(Default)]
 struct ResampleRing {
@@ -110,6 +112,7 @@ struct ExternalPlayer {
     child: Child,
     stop: Arc<AtomicBool>,
     feeder: Option<JoinHandle<()>>,
+    stderr_logger: Option<JoinHandle<String>>,
 }
 
 impl Drop for ExternalPlayer {
@@ -120,6 +123,9 @@ impl Drop for ExternalPlayer {
             let _ = feeder.join();
         }
         let _ = self.child.wait();
+        if let Some(stderr_logger) = self.stderr_logger.take() {
+            let _ = stderr_logger.join();
+        }
     }
 }
 
@@ -131,6 +137,7 @@ pub(crate) struct StreamingAudioPlayer {
     channels: usize,
     sample_format_label: &'static str,
     device_name: String,
+    runtime_error: Arc<Mutex<Option<String>>>,
 }
 
 fn normalize_output_device(device_name: Option<&str>) -> Option<&str> {
@@ -171,10 +178,24 @@ fn choose_output_route(
     Err("当前系统没有可用的默认播放设备。".to_string())
 }
 
-fn resolve_output_route(device_name: Option<&str>) -> Result<OutputRoute, String> {
+fn pulse_sink_names() -> Option<Vec<String>> {
+    crate::desktop::linux_audio::pulse_sinks()
+        .map(|sinks| sinks.into_iter().map(|sink| sink.name).collect())
+}
+
+fn resolve_output_route<FSinks, FCpal, FDefault>(
+    device_name: Option<&str>,
+    pulse_sinks: FSinks,
+    cpal_outputs: FCpal,
+    cpal_default_available: FDefault,
+) -> Result<OutputRoute, String>
+where
+    FSinks: FnOnce() -> Option<Vec<String>>,
+    FCpal: FnOnce() -> Result<Vec<String>, String>,
+    FDefault: FnOnce() -> bool,
+{
     let wanted = normalize_output_device(device_name);
-    let pulse_sinks = crate::desktop::linux_audio::pulse_sinks()
-        .map(|sinks| sinks.into_iter().map(|sink| sink.name).collect::<Vec<_>>());
+    let pulse_sinks = pulse_sinks();
     if let Some(target) = wanted {
         if pulse_sinks
             .as_deref()
@@ -184,16 +205,29 @@ fn resolve_output_route(device_name: Option<&str>) -> Result<OutputRoute, String
                 target: Some(target.to_string()),
             });
         }
-        let host = cpal::default_host();
-        let cpal_outputs = host
-            .output_devices()
-            .map_err(|error| format!("枚举播放设备失败：{error}"))?
-            .filter_map(|device| device.name().ok())
-            .collect::<Vec<_>>();
+        let cpal_outputs = cpal_outputs()?;
         return choose_output_route(wanted, pulse_sinks.as_deref(), &cpal_outputs, false);
     }
-    let default_available = cpal::default_host().default_output_device().is_some();
+    let default_available = cpal_default_available();
     choose_output_route(None, pulse_sinks.as_deref(), &[], default_available)
+}
+
+fn resolve_output_route_from_system(device_name: Option<&str>) -> Result<OutputRoute, String> {
+    resolve_output_route(
+        device_name,
+        pulse_sink_names,
+        || {
+            let host = cpal::default_host();
+            host.output_devices()
+                .map_err(|error| format!("枚举播放设备失败：{error}"))
+                .map(|devices| {
+                    devices
+                        .filter_map(|device| device.name().ok())
+                        .collect::<Vec<_>>()
+                })
+        },
+        || cpal::default_host().default_output_device().is_some(),
+    )
 }
 
 fn pipewire_socket_exists() -> bool {
@@ -231,43 +265,210 @@ fn playback_args(program: &str, target: Option<&str>, rate: u32, channels: usize
     }
 }
 
+struct RunningExternalPlayback {
+    child: Child,
+    program: String,
+    stop: Arc<AtomicBool>,
+    runtime_error: Arc<Mutex<Option<String>>>,
+    stderr_logger: Option<JoinHandle<String>>,
+}
+
+impl RunningExternalPlayback {
+    fn abort(mut self) {
+        self.stop.store(true, Ordering::Release);
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if let Some(stderr_logger) = self.stderr_logger.take() {
+            let _ = stderr_logger.join();
+        }
+    }
+}
+
+fn record_external_failure(
+    runtime_error: &Mutex<Option<String>>,
+    program: &str,
+    target: &str,
+    detail: &str,
+) {
+    let message = format!(
+        "音频播放进程 {program} 失败（目标设备：{target}）：{detail}。请检查 PipeWire/PulseAudio 服务与所选设备是否仍可用，必要时在实时同传中重新选择播放设备。"
+    );
+    if let Ok(mut slot) = runtime_error.lock() {
+        if slot.is_some() {
+            return;
+        }
+        *slot = Some(message.clone());
+    }
+    eprintln!("[live-interpret-player] {message}");
+}
+
+fn capture_external_stderr(
+    stderr: ChildStderr,
+    program: &str,
+    target: &str,
+    stop: &AtomicBool,
+    runtime_error: &Mutex<Option<String>>,
+) -> String {
+    let mut reader = BufReader::new(stderr);
+    let mut line = String::new();
+    let mut captured = String::new();
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {
+                let trimmed = line.trim_end_matches(['\r', '\n']);
+                if trimmed.is_empty() {
+                    continue;
+                }
+                eprintln!("[live-interpret-player] {program}: {trimmed}");
+                if captured.len() < STDERR_CAPTURE_LIMIT {
+                    let remaining = STDERR_CAPTURE_LIMIT - captured.len();
+                    let piece: String = trimmed.chars().take(remaining).collect();
+                    captured.push_str(&piece);
+                    captured.push('\n');
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    if !stop.load(Ordering::Acquire) {
+        let detail = if captured.trim().is_empty() {
+            "播放进程已退出，无 stderr 输出".to_string()
+        } else {
+            format!("播放进程已退出，stderr：{}", captured.trim())
+        };
+        record_external_failure(runtime_error, program, target, &detail);
+    }
+    captured
+}
+
+fn wait_for_immediate_exit(child: &mut Child, timeout: Duration) -> Option<ExitStatus> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+fn try_spawn_playback(
+    program: &str,
+    target: Option<&str>,
+    rate: u32,
+    channels: usize,
+) -> Result<RunningExternalPlayback, String> {
+    let args = playback_args(program, target, rate, channels);
+    let mut child = Command::new(program)
+        .args(&args)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("{program} 启动失败：{error}"))?;
+    let Some(stderr) = child.stderr.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("{program} 未提供 stderr 管道"));
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    let runtime_error = Arc::new(Mutex::new(None));
+    let target_label = normalize_output_device(target)
+        .unwrap_or("default")
+        .to_string();
+    let logger_program = program.to_string();
+    let logger_target = target_label.clone();
+    let logger_stop = stop.clone();
+    let logger_runtime_error = runtime_error.clone();
+    let stderr_logger = std::thread::Builder::new()
+        .name("live-interpret-playback-stderr".into())
+        .spawn(move || {
+            capture_external_stderr(
+                stderr,
+                &logger_program,
+                &logger_target,
+                &logger_stop,
+                &logger_runtime_error,
+            )
+        })
+        .map_err(|error| {
+            let _ = child.kill();
+            let _ = child.wait();
+            format!("{program} 启动 stderr 读取线程失败：{error}")
+        })?;
+    if let Some(status) = wait_for_immediate_exit(&mut child, EARLY_EXIT_PROBE_TIMEOUT) {
+        stop.store(true, Ordering::Release);
+        let captured = stderr_logger.join().unwrap_or_default();
+        let _ = child.wait();
+        let detail = if captured.trim().is_empty() {
+            format!("退出状态 {status}")
+        } else {
+            format!("退出状态 {status}，stderr：{}", captured.trim())
+        };
+        return Err(format!(
+            "{program} 启动后立即退出（目标：{target_label}；{detail}）"
+        ));
+    }
+    Ok(RunningExternalPlayback {
+        child,
+        program: program.to_string(),
+        stop,
+        runtime_error,
+        stderr_logger: Some(stderr_logger),
+    })
+}
+
 fn spawn_external_playback(
     target: Option<&str>,
     rate: u32,
     channels: usize,
-) -> Result<(Child, &'static str), String> {
+) -> Result<RunningExternalPlayback, String> {
     let programs = if pipewire_socket_exists() {
         ["pw-play", "paplay"]
     } else {
         ["paplay", "pw-play"]
     };
-    let mut last_error = String::new();
+    spawn_external_playback_with_programs(&programs, target, rate, channels)
+}
+
+fn spawn_external_playback_with_programs(
+    programs: &[&str],
+    target: Option<&str>,
+    rate: u32,
+    channels: usize,
+) -> Result<RunningExternalPlayback, String> {
+    let mut failures = Vec::new();
     for program in programs {
-        let args = playback_args(program, target, rate, channels);
-        match Command::new(program)
-            .args(&args)
-            .env("LC_ALL", "C")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            Ok(child) => return Ok((child, program)),
-            Err(error) => last_error = format!("启动 {program} 失败：{error}"),
+        match try_spawn_playback(program, target, rate, channels) {
+            Ok(playback) => return Ok(playback),
+            Err(error) => failures.push(error),
         }
     }
-    Err(if last_error.is_empty() {
-        "未找到可用的 PipeWire/Pulse 音频播放工具（pw-play 或 paplay）".to_string()
-    } else {
-        last_error
-    })
+    Err(format_playback_spawn_failure(&failures))
+}
+
+fn format_playback_spawn_failure(failures: &[String]) -> String {
+    format!(
+        "无法启动 PipeWire/PulseAudio 播放工具：{}。请确认 PipeWire/PulseAudio 服务与目标设备正常；若缺少播放工具，Fedora 请安装 pipewire-utils，Debian/Ubuntu 请安装 pipewire-bin 或 pulseaudio-utils 后重试。",
+        failures.join("；")
+    )
 }
 
 fn spawn_external_feeder(
     mut stdin: ChildStdin,
     ring: Arc<Mutex<ResampleRing>>,
     stop: Arc<AtomicBool>,
-    program: &'static str,
+    program: String,
+    target_label: String,
+    runtime_error: Arc<Mutex<Option<String>>>,
 ) -> Result<JoinHandle<()>, String> {
     std::thread::Builder::new()
         .name("live-interpret-playback".into())
@@ -294,8 +495,11 @@ fn spawn_external_feeder(
                 }
                 if stdin.write_all(&bytes).is_err() {
                     if !stop.load(Ordering::Acquire) {
-                        eprintln!(
-                            "[live-interpret-player] 写入 {program} 失败，播放进程可能已退出"
+                        record_external_failure(
+                            &runtime_error,
+                            &program,
+                            &target_label,
+                            "写入 PCM 失败，播放进程可能已退出",
                         );
                     }
                     break;
@@ -309,7 +513,7 @@ impl StreamingAudioPlayer {
     /// 启动前轻量校验目标播放设备是否存在，避免跨线程传递 `!Send` 的播放对象。
     /// 返回 `Ok(None)` 表示使用系统默认播放设备，`Ok(Some(name))` 表示已校验通过的指定设备名。
     pub(crate) fn validate_device(device_name: Option<&str>) -> Result<Option<String>, String> {
-        match resolve_output_route(device_name)? {
+        match resolve_output_route_from_system(device_name)? {
             OutputRoute::Pulse { target } => Ok(target),
             OutputRoute::Cpal { name } => Ok(name),
         }
@@ -317,7 +521,7 @@ impl StreamingAudioPlayer {
 
     /// 打开指定名称的播放设备；`device_name` 为 `None`、空串或 `"default"` 时使用系统默认播放设备。
     pub(crate) fn open(device_name: Option<&str>) -> Result<Self, String> {
-        match resolve_output_route(device_name)? {
+        match resolve_output_route_from_system(device_name)? {
             OutputRoute::Pulse { target } => Self::open_external(target.as_deref()),
             OutputRoute::Cpal { name } => Self::open_cpal(name.as_deref()),
         }
@@ -325,32 +529,42 @@ impl StreamingAudioPlayer {
 
     fn open_external(target: Option<&str>) -> Result<Self, String> {
         let ring = Arc::new(Mutex::new(ResampleRing::new(EXTERNAL_SAMPLE_RATE)));
-        let (mut child, program) =
+        let mut playback =
             spawn_external_playback(target, EXTERNAL_SAMPLE_RATE, EXTERNAL_CHANNELS)?;
-        let stdin = match child.stdin.take() {
+        let stdin = match playback.child.stdin.take() {
             Some(stdin) => stdin,
             None => {
-                let _ = child.kill();
-                let _ = child.wait();
+                let program = playback.program.clone();
+                playback.abort();
                 return Err(format!("{program} 未提供标准输入管道"));
             }
         };
-        let stop = Arc::new(AtomicBool::new(false));
-        let feeder = match spawn_external_feeder(stdin, ring.clone(), stop.clone(), program) {
+        let target_label = normalize_output_device(target)
+            .unwrap_or("default")
+            .to_string();
+        let feeder = match spawn_external_feeder(
+            stdin,
+            ring.clone(),
+            playback.stop.clone(),
+            playback.program.clone(),
+            target_label,
+            playback.runtime_error.clone(),
+        ) {
             Ok(feeder) => feeder,
             Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                playback.abort();
                 return Err(error);
             }
         };
         let resolved_name = target.unwrap_or("default").to_string();
+        let runtime_error = playback.runtime_error.clone();
         Ok(Self {
             _backend: PlaybackBackend::External {
                 _player: ExternalPlayer {
-                    child,
-                    stop,
+                    child: playback.child,
+                    stop: playback.stop,
                     feeder: Some(feeder),
+                    stderr_logger: playback.stderr_logger.take(),
                 },
             },
             ring,
@@ -358,6 +572,7 @@ impl StreamingAudioPlayer {
             channels: EXTERNAL_CHANNELS,
             sample_format_label: "s16le",
             device_name: resolved_name,
+            runtime_error,
         })
     }
 
@@ -407,6 +622,7 @@ impl StreamingAudioPlayer {
             channels,
             sample_format_label,
             device_name: resolved_name,
+            runtime_error: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -451,6 +667,13 @@ impl StreamingAudioPlayer {
     pub(crate) fn sample_format_label(&self) -> &'static str {
         self.sample_format_label
     }
+
+    pub(crate) fn runtime_error(&self) -> Option<String> {
+        match self.runtime_error.lock() {
+            Ok(guard) => guard.clone(),
+            Err(_) => None,
+        }
+    }
 }
 
 fn build_output_stream<T>(
@@ -489,6 +712,27 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn unique_temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "sayit-audio-player-test-{}-{tag}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    fn write_fake_tool(dir: &std::path::Path, name: &str, body: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(name);
+        std::fs::write(&path, body).unwrap();
+        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&path, permissions).unwrap();
+        path.to_string_lossy().into_owned()
+    }
 
     #[test]
     fn linear_resample_doubles_length_from_24k_to_48k() {
@@ -559,18 +803,148 @@ mod tests {
     }
 
     #[test]
-    fn validate_device_accepts_listed_pulse_sink() {
-        let Some(sinks) = crate::desktop::linux_audio::pulse_sinks() else {
-            return;
-        };
-        let Some(sink) = sinks.first() else {
-            return;
-        };
-        let name = sink.name.clone();
+    fn resolve_output_route_wires_pulse_lookup_without_touching_cpal() {
+        let route = resolve_output_route(
+            Some("easyeffects_sink"),
+            || {
+                Some(vec![
+                    "easyeffects_sink".to_string(),
+                    "alsa_output.speaker".to_string(),
+                ])
+            },
+            || panic!("命中 Pulse sink 时不应枚举 cpal 输出设备"),
+            || panic!("命中 Pulse sink 时不应查询 cpal 默认设备"),
+        )
+        .unwrap();
         assert_eq!(
-            StreamingAudioPlayer::validate_device(Some(&name)),
-            Ok(Some(name))
+            route,
+            OutputRoute::Pulse {
+                target: Some("easyeffects_sink".to_string())
+            }
         );
+    }
+
+    #[test]
+    fn resolve_output_route_wires_cpal_fallback_default_and_errors() {
+        let cpal_route = resolve_output_route(
+            Some("sysdefault:CARD=DAC"),
+            || Some(vec!["other_sink".to_string()]),
+            || Ok(vec!["sysdefault:CARD=DAC".to_string()]),
+            || panic!("指定设备解析时不应查询 cpal 默认设备"),
+        )
+        .unwrap();
+        assert_eq!(
+            cpal_route,
+            OutputRoute::Cpal {
+                name: Some("sysdefault:CARD=DAC".to_string())
+            }
+        );
+        assert_eq!(
+            resolve_output_route(
+                None,
+                || Some(vec!["sink".to_string()]),
+                || panic!("默认设备存在时不应枚举 cpal 输出列表"),
+                || true,
+            )
+            .unwrap(),
+            OutputRoute::Cpal { name: None }
+        );
+        assert_eq!(
+            resolve_output_route(
+                None,
+                || Some(vec!["sink".to_string()]),
+                || panic!("默认设备缺失时不应枚举 cpal 输出列表"),
+                || false,
+            )
+            .unwrap(),
+            OutputRoute::Pulse { target: None }
+        );
+        let error = resolve_output_route(
+            Some("sysdefault:CARD=DAC"),
+            || None,
+            || Err("枚举播放设备失败：模拟 cpal 错误".to_string()),
+            || false,
+        )
+        .unwrap_err();
+        assert!(error.contains("枚举播放设备失败"), "{error}");
+    }
+
+    #[test]
+    fn runtime_failure_is_recorded_once_with_actionable_hint() {
+        let slot = Mutex::new(None);
+        record_external_failure(&slot, "pw-play", "easyeffects_sink", "播放进程已退出");
+        let first = slot.lock().unwrap().clone().expect("应记录错误");
+        assert!(first.contains("pw-play"), "{first}");
+        assert!(first.contains("easyeffects_sink"), "{first}");
+        assert!(first.contains("重新选择播放设备"), "{first}");
+        record_external_failure(&slot, "pw-play", "easyeffects_sink", "写入 PCM 失败");
+        assert_eq!(slot.lock().unwrap().clone().unwrap(), first);
+    }
+
+    #[test]
+    fn external_playback_merges_missing_tool_errors_with_install_hint() {
+        let dir = unique_temp_dir("missing-tools");
+        let first = dir.join("pw-play-missing").to_string_lossy().into_owned();
+        let second = dir.join("paplay-missing").to_string_lossy().into_owned();
+        let error = spawn_external_playback_with_programs(
+            &[first.as_str(), second.as_str()],
+            Some("easyeffects_sink"),
+            EXTERNAL_SAMPLE_RATE,
+            EXTERNAL_CHANNELS,
+        )
+        .err()
+        .expect("两个播放工具都不存在时必须返回错误");
+        assert!(error.contains(&first), "{error}");
+        assert!(error.contains(&second), "{error}");
+        assert!(error.contains("pipewire-utils"), "{error}");
+        assert!(error.contains("pipewire-bin"), "{error}");
+        assert!(error.contains("pulseaudio-utils"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn external_playback_reports_immediate_exit_with_stderr() {
+        let dir = unique_temp_dir("immediate-exit");
+        let fake = write_fake_tool(
+            &dir,
+            "pw-play",
+            "#!/bin/sh\necho 'fake sink failure' >&2\nexit 7\n",
+        );
+        let error = spawn_external_playback_with_programs(
+            &[fake.as_str()],
+            Some("easyeffects_sink"),
+            EXTERNAL_SAMPLE_RATE,
+            EXTERNAL_CHANNELS,
+        )
+        .err()
+        .expect("立即退出的播放工具必须返回错误");
+        assert!(error.contains("启动后立即退出"), "{error}");
+        assert!(error.contains("fake sink failure"), "{error}");
+        assert!(error.contains("easyeffects_sink"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn external_playback_falls_back_after_immediate_exit() {
+        let dir = unique_temp_dir("fallback");
+        let failing = write_fake_tool(
+            &dir,
+            "pw-play",
+            "#!/bin/sh\necho 'pipewire down' >&2\nexit 1\n",
+        );
+        let running = write_fake_tool(&dir, "paplay", "#!/bin/sh\nexec cat >/dev/null\n");
+        let playback = spawn_external_playback_with_programs(
+            &[failing.as_str(), running.as_str()],
+            Some("easyeffects_sink"),
+            EXTERNAL_SAMPLE_RATE,
+            EXTERNAL_CHANNELS,
+        )
+        .expect("第一个工具立即退出后应回退到第二个");
+        assert_eq!(playback.program, running);
+        playback.abort();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

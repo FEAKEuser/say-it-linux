@@ -28,7 +28,8 @@ fn pulse_node_info(node: crate::desktop::linux_audio::PulseNode) -> AudioDeviceI
 #[tauri::command(async)]
 pub(crate) fn list_audio_devices() -> Result<AudioDeviceList, String> {
     if let Some(sources) = crate::desktop::linux_audio::pulse_sources() {
-        // 播放设备必须与监听源同源：字幕按 sink 名采集（pw-cat --target / parec --device），
+        // 播放设备与监听源统一使用 Pulse/PipeWire sink 名：字幕按 sink 名采集
+        // （pw-cat --target / parec --device），实时同传按 sink 名经 pw-play/paplay 播放；
         // cpal 在 Linux 只能看到 ALSA 设备名，拿它拼不出合法的 monitor 源。
         let outputs = crate::desktop::linux_audio::pulse_sinks()
             .map(|sinks| sinks.into_iter().map(pulse_node_info).collect())

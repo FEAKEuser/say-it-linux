@@ -1485,7 +1485,41 @@ pub(crate) fn tray_update_summary(state: &RuntimeState) -> Option<String> {
     }
 }
 
-/// 启动后延迟执行一次静默更新检查，并在长驻期间每 24 小时后台复查软件、已安装本地模型与官方插件。
+/// Linux 分支没有应用内安装包渠道（`current_platform_spec` 为 `None`），启动时不检查应用更新；
+/// 其他平台逻辑保持不变。
+fn startup_check_enabled() -> bool {
+    !cfg!(target_os = "linux")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StartupBackgroundPlan {
+    app_update: bool,
+    local_model_catalog: bool,
+    official_plugin_catalog: bool,
+}
+
+/// 启动后台任务只跳过不支持应用内更新平台的应用更新检查，已安装本地模型与官方插件的目录刷新照常执行。
+fn startup_background_plan(
+    auto_check: bool,
+    has_local_models: bool,
+    has_js_plugins: bool,
+) -> StartupBackgroundPlan {
+    if !auto_check {
+        return StartupBackgroundPlan {
+            app_update: false,
+            local_model_catalog: false,
+            official_plugin_catalog: false,
+        };
+    }
+    StartupBackgroundPlan {
+        app_update: startup_check_enabled(),
+        local_model_catalog: has_local_models,
+        official_plugin_catalog: has_js_plugins,
+    }
+}
+
+/// 启动后延迟执行一次静默检查：应用更新（无安装渠道的平台跳过）、已安装本地模型与官方插件的目录刷新；
+/// 长驻期间每 24 小时后台复查。
 pub(crate) fn schedule_startup_check(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(STARTUP_CHECK_DELAY).await;
@@ -1505,14 +1539,16 @@ pub(crate) fn schedule_startup_check(app: AppHandle) {
                     .unwrap_or((false, false));
                 (auto, has_models, has_plugins)
             };
-            if auto_check {
+            let plan = startup_background_plan(auto_check, has_local_models, has_js_plugins);
+            if plan.app_update {
                 let _ = run_check_for_updates(&app, false).await;
-                if has_local_models {
-                    let _ = crate::application::official_models::refresh_official_catalog(&app).await;
-                }
-                if has_js_plugins {
-                    let _ = crate::application::official_models::refresh_official_plugin_catalog(&app).await;
-                }
+            }
+            if plan.local_model_catalog {
+                let _ = crate::application::official_models::refresh_official_catalog(&app).await;
+            }
+            if plan.official_plugin_catalog {
+                let _ = crate::application::official_models::refresh_official_plugin_catalog(&app)
+                    .await;
             }
             tokio::time::sleep(BACKGROUND_CHECK_INTERVAL).await;
         }
@@ -1523,6 +1559,36 @@ pub(crate) fn schedule_startup_check(app: AppHandle) {
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn startup_plan_skips_only_app_update_on_linux() {
+        let plan = startup_background_plan(true, true, true);
+        assert_eq!(plan.app_update, cfg!(not(target_os = "linux")));
+        assert!(plan.local_model_catalog);
+        assert!(plan.official_plugin_catalog);
+        #[cfg(target_os = "linux")]
+        assert!(!plan.app_update);
+    }
+
+    #[test]
+    fn startup_plan_disables_everything_when_auto_check_off() {
+        assert_eq!(
+            startup_background_plan(false, true, true),
+            StartupBackgroundPlan {
+                app_update: false,
+                local_model_catalog: false,
+                official_plugin_catalog: false,
+            }
+        );
+        assert_eq!(
+            startup_background_plan(true, false, false),
+            StartupBackgroundPlan {
+                app_update: cfg!(not(target_os = "linux")),
+                local_model_catalog: false,
+                official_plugin_catalog: false,
+            }
+        );
+    }
 
     #[test]
     fn semver_comparison_handles_stable_and_prerelease() {

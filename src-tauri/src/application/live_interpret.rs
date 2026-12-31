@@ -719,6 +719,15 @@ pub(crate) async fn toggle_live_interpret(
     }
 }
 
+fn playback_runtime_error(
+    main_player: Option<&StreamingAudioPlayer>,
+    monitor_player: Option<&StreamingAudioPlayer>,
+) -> Option<String> {
+    main_player
+        .and_then(StreamingAudioPlayer::runtime_error)
+        .or_else(|| monitor_player.and_then(StreamingAudioPlayer::runtime_error))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_live_interpret_worker(
     app: AppHandle,
@@ -1198,6 +1207,11 @@ fn run_live_interpret_worker(
         &mut last_turn_finalized_at,
     );
 
+    if let Some(error) = playback_runtime_error(main_player.as_ref(), monitor_player.as_ref()) {
+        session_error = Some(error);
+        finished = true;
+    }
+
     // 握手期间最多缓存 2 秒 16kHz 16-bit PCM（64000 字节），防止慢握手后一次性冲刷超大积压音频。
     const MAX_PRE_READY_BYTES: usize = 64_000;
     let mut last_keepalive = Instant::now();
@@ -1231,6 +1245,10 @@ fn run_live_interpret_worker(
             &mut last_turn_finalized_at,
         );
         if finished {
+            break;
+        }
+        if let Some(error) = playback_runtime_error(main_player.as_ref(), monitor_player.as_ref()) {
+            session_error = Some(error);
             break;
         }
 
@@ -1308,6 +1326,12 @@ fn run_live_interpret_worker(
                 &mut last_turn_finalized_at,
             );
             if finished {
+                break;
+            }
+            if let Some(error) =
+                playback_runtime_error(main_player.as_ref(), monitor_player.as_ref())
+            {
+                session_error = Some(error);
                 break;
             }
             std::thread::sleep(Duration::from_millis(20));

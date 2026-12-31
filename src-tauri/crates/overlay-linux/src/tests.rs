@@ -52,6 +52,12 @@ fn bright_pixels(pixels: &[u8]) -> usize {
         .count()
 }
 
+fn bright_pixels_in_rows(pixels: &[u8], width: u32, rows: std::ops::Range<u32>) -> usize {
+    let start = (width * rows.start * 4) as usize;
+    let end = (width * rows.end * 4) as usize;
+    bright_pixels(&pixels[start..end])
+}
+
 fn opaque_bounds(pixels: &[u8], width: u32, height: u32) -> (u32, u32, u32, u32) {
     let mut min_x = width;
     let mut min_y = height;
@@ -214,6 +220,16 @@ fn indicator_renders_dictation_text_box() {
         min_y < 120,
         "text box should extend above pill, top = {min_y}"
     );
-    let bright = bright_pixels(&pixels);
-    assert!(bright > 400, "text and waveform should draw, got {bright}");
+    // dpi 120 下文字框底边在 150px、胶囊顶边在 163px，按中间透明间隔分区断言：
+    // 字形像素随系统字体和是否命中 CJK 回退变化很大，波形是矢量填充基本恒定。
+    let text_bright = bright_pixels_in_rows(&pixels, 575, 0..156);
+    let waveform_bright = bright_pixels_in_rows(&pixels, 575, 156..235);
+    assert!(
+        text_bright > 50,
+        "text box should draw glyphs, got {text_bright}"
+    );
+    assert!(
+        waveform_bright > 50,
+        "waveform should draw bars, got {waveform_bright}"
+    );
 }

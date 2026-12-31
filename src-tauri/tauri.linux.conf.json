@@ -36,7 +36,8 @@
           "shared-mime-info",
           "libvulkan1",
           "pipewire-bin | pulseaudio-utils",
-          "wireplumber | pulseaudio-utils"
+          "wireplumber | pulseaudio-utils",
+          "wl-clipboard"
         ],
         "desktopTemplate": "linux/say-it-linux.desktop",
         "postInstallScript": "linux/post-install.sh",
@@ -52,7 +53,9 @@
           "(wireplumber or pulseaudio-utils)",
           "fontconfig",
           "shared-mime-info",
-          "vulkan-loader"
+          "vulkan-loader",
+          "wl-clipboard",
+          "libayatana-appindicator-gtk3"
         ],
         "desktopTemplate": "linux/say-it-linux.desktop",
         "postInstallScript": "linux/post-install.sh",

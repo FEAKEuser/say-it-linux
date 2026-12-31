@@ -331,6 +331,13 @@ fn portal_trigger(shortcut: &str) -> Option<String> {
         "PageUp" => "Prior",
         "PageDown" => "Next",
         "Pause" => "Pause",
+        "AudioVolumeUp" => "XF86AudioRaiseVolume",
+        "AudioVolumeDown" => "XF86AudioLowerVolume",
+        "AudioVolumeMute" => "XF86AudioMute",
+        "MediaPlayPause" => "XF86AudioPlay",
+        "MediaStop" => "XF86AudioStop",
+        "MediaTrackNext" => "XF86AudioNext",
+        "MediaTrackPrevious" => "XF86AudioPrev",
         "PrintScreen" => "Print",
         "NumLock" => "Num_Lock",
         "NumpadMultiply" => "KP_Multiply",
@@ -409,5 +416,24 @@ mod tests {
         assert_eq!(portal_trigger("Super+Q").as_deref(), Some("LOGO+q"));
         assert_eq!(portal_trigger("F8").as_deref(), Some("F8"));
         assert_eq!(portal_trigger("Backquote").as_deref(), Some("grave"));
+    }
+
+    #[test]
+    fn translates_media_key_triggers() {
+        for (shortcut, trigger) in [
+            ("AudioVolumeUp", "XF86AudioRaiseVolume"),
+            ("AudioVolumeDown", "XF86AudioLowerVolume"),
+            ("AudioVolumeMute", "XF86AudioMute"),
+            ("MediaPlayPause", "XF86AudioPlay"),
+            ("MediaStop", "XF86AudioStop"),
+            ("MediaTrackNext", "XF86AudioNext"),
+            ("MediaTrackPrevious", "XF86AudioPrev"),
+        ] {
+            assert_eq!(
+                portal_trigger(shortcut).as_deref(),
+                Some(trigger),
+                "{shortcut}"
+            );
+        }
     }
 }

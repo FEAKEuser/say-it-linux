@@ -1,16 +1,28 @@
-//! 跨平台流式 PCM16 音频播放器（用于同声传译译音实时输出到虚拟声卡、耳机或扬声器）。
+//! 流式 PCM16 音频播放器（用于同声传译译音实时输出到虚拟声卡、耳机或扬声器）。
 //!
 //! 接收任意采样率（如百炼实时同传的 24 kHz）单声道 16-bit LE PCM 字节块，
-//! 线性重采样到目标播放设备的原生采样率与声道数，经有界环形缓冲持续送入 `cpal` 输出流。
+//! 线性重采样到目标播放设备的原生采样率与声道数，经有界环形缓冲持续送入输出流。
+//! Linux 上 `pactl` 列出的 PipeWire/PulseAudio sink 名通过 `pw-play` / `paplay` 播放，
+//! 其余情况（系统默认或纯 ALSA 设备名）继续走 `cpal`。
 
 use std::collections::VecDeque;
+use std::io::Write;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 
 /// 最多缓冲 6 秒目标采样率单声道采样；超出时丢弃最旧样本，避免网络抖动造成不可控累计延迟。
 const MAX_BUFFER_SECONDS: usize = 6;
+
+/// 外部播放进程固定输出 48 kHz 单声道 s16le；输入 PCM 由 `ResampleRing` 统一重采样。
+const EXTERNAL_SAMPLE_RATE: u32 = 48_000;
+const EXTERNAL_CHANNELS: usize = 1;
+const FEED_CHUNK_SAMPLES: usize = 2048;
 
 #[derive(Default)]
 struct ResampleRing {
@@ -83,8 +95,37 @@ pub(crate) fn linear_resample_mono(
     output
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OutputRoute {
+    Pulse { target: Option<String> },
+    Cpal { name: Option<String> },
+}
+
+enum PlaybackBackend {
+    Cpal { _stream: Stream },
+    External { _player: ExternalPlayer },
+}
+
+struct ExternalPlayer {
+    child: Child,
+    stop: Arc<AtomicBool>,
+    feeder: Option<JoinHandle<()>>,
+}
+
+impl Drop for ExternalPlayer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        let _ = self.child.kill();
+        if let Some(feeder) = self.feeder.take() {
+            let _ = feeder.join();
+        }
+        let _ = self.child.wait();
+    }
+}
+
 pub(crate) struct StreamingAudioPlayer {
-    _stream: Stream,
+    // 只负责在播放器析构时关闭 cpal 流或结束外部播放进程，不参与读取。
+    _backend: PlaybackBackend,
     ring: Arc<Mutex<ResampleRing>>,
     output_sample_rate: u32,
     channels: usize,
@@ -92,35 +133,237 @@ pub(crate) struct StreamingAudioPlayer {
     device_name: String,
 }
 
+fn normalize_output_device(device_name: Option<&str>) -> Option<&str> {
+    device_name
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && *name != "default")
+}
+
+/// 在 Pulse/PipeWire sink 名与 cpal/ALSA 设备名之间决定播放后端；sink 名优先。
+fn choose_output_route(
+    wanted: Option<&str>,
+    pulse_sinks: Option<&[String]>,
+    cpal_outputs: &[String],
+    cpal_default_available: bool,
+) -> Result<OutputRoute, String> {
+    if let Some(target) = wanted {
+        if pulse_sinks.is_some_and(|sinks| sinks.iter().any(|name| name == target)) {
+            return Ok(OutputRoute::Pulse {
+                target: Some(target.to_string()),
+            });
+        }
+        if cpal_outputs.iter().any(|name| name == target) {
+            return Ok(OutputRoute::Cpal {
+                name: Some(target.to_string()),
+            });
+        }
+        return Err(format!(
+            "未找到指定的播放设备「{target}」，请检查设备连接或重新选择。"
+        ));
+    }
+    // 系统默认仍走 cpal（与提示音、TTS 一致），sink 名只在用户明确选择时使用。
+    if cpal_default_available {
+        return Ok(OutputRoute::Cpal { name: None });
+    }
+    if pulse_sinks.is_some() {
+        return Ok(OutputRoute::Pulse { target: None });
+    }
+    Err("当前系统没有可用的默认播放设备。".to_string())
+}
+
+fn resolve_output_route(device_name: Option<&str>) -> Result<OutputRoute, String> {
+    let wanted = normalize_output_device(device_name);
+    let pulse_sinks = crate::desktop::linux_audio::pulse_sinks()
+        .map(|sinks| sinks.into_iter().map(|sink| sink.name).collect::<Vec<_>>());
+    if let Some(target) = wanted {
+        if pulse_sinks
+            .as_deref()
+            .is_some_and(|sinks| sinks.iter().any(|name| name == target))
+        {
+            return Ok(OutputRoute::Pulse {
+                target: Some(target.to_string()),
+            });
+        }
+        let host = cpal::default_host();
+        let cpal_outputs = host
+            .output_devices()
+            .map_err(|error| format!("枚举播放设备失败：{error}"))?
+            .filter_map(|device| device.name().ok())
+            .collect::<Vec<_>>();
+        return choose_output_route(wanted, pulse_sinks.as_deref(), &cpal_outputs, false);
+    }
+    let default_available = cpal::default_host().default_output_device().is_some();
+    choose_output_route(None, pulse_sinks.as_deref(), &[], default_available)
+}
+
+fn pipewire_socket_exists() -> bool {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .map(|dir| dir.join("pipewire-0"))
+        .is_some_and(|socket| socket.exists())
+}
+
+fn playback_args(program: &str, target: Option<&str>, rate: u32, channels: usize) -> Vec<String> {
+    if program == "pw-play" {
+        let mut args = vec![
+            "--raw".to_string(),
+            "--format".to_string(),
+            "s16".to_string(),
+            "--rate".to_string(),
+            rate.to_string(),
+            "--channels".to_string(),
+            channels.to_string(),
+        ];
+        if let Some(target) = target {
+            args.push("--target".to_string());
+            args.push(target.to_string());
+        }
+        args.push("-".to_string());
+        args
+    } else {
+        vec![
+            "--raw".to_string(),
+            "--format=s16le".to_string(),
+            format!("--rate={rate}"),
+            format!("--channels={channels}"),
+            format!("--device={}", target.unwrap_or("@DEFAULT_SINK@")),
+        ]
+    }
+}
+
+fn spawn_external_playback(
+    target: Option<&str>,
+    rate: u32,
+    channels: usize,
+) -> Result<(Child, &'static str), String> {
+    let programs = if pipewire_socket_exists() {
+        ["pw-play", "paplay"]
+    } else {
+        ["paplay", "pw-play"]
+    };
+    let mut last_error = String::new();
+    for program in programs {
+        let args = playback_args(program, target, rate, channels);
+        match Command::new(program)
+            .args(&args)
+            .env("LC_ALL", "C")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(child) => return Ok((child, program)),
+            Err(error) => last_error = format!("启动 {program} 失败：{error}"),
+        }
+    }
+    Err(if last_error.is_empty() {
+        "未找到可用的 PipeWire/Pulse 音频播放工具（pw-play 或 paplay）".to_string()
+    } else {
+        last_error
+    })
+}
+
+fn spawn_external_feeder(
+    mut stdin: ChildStdin,
+    ring: Arc<Mutex<ResampleRing>>,
+    stop: Arc<AtomicBool>,
+    program: &'static str,
+) -> Result<JoinHandle<()>, String> {
+    std::thread::Builder::new()
+        .name("live-interpret-playback".into())
+        .spawn(move || {
+            let mut bytes = Vec::with_capacity(FEED_CHUNK_SAMPLES * 2);
+            while !stop.load(Ordering::Acquire) {
+                let chunk = {
+                    let Ok(mut guard) = ring.lock() else { break };
+                    let count = guard.samples.len().min(FEED_CHUNK_SAMPLES);
+                    if count == 0 {
+                        Vec::new()
+                    } else {
+                        (0..count).map(|_| guard.pop_sample()).collect::<Vec<f32>>()
+                    }
+                };
+                if chunk.is_empty() {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                bytes.clear();
+                for sample in chunk {
+                    let value = (sample.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16;
+                    bytes.extend_from_slice(&value.to_le_bytes());
+                }
+                if stdin.write_all(&bytes).is_err() {
+                    if !stop.load(Ordering::Acquire) {
+                        eprintln!(
+                            "[live-interpret-player] 写入 {program} 失败，播放进程可能已退出"
+                        );
+                    }
+                    break;
+                }
+            }
+        })
+        .map_err(|error| format!("启动播放写入线程失败：{error}"))
+}
+
 impl StreamingAudioPlayer {
-    /// 启动前轻量校验目标播放设备是否存在，避免跨线程传递 `!Send` 的 `cpal::Stream`。
+    /// 启动前轻量校验目标播放设备是否存在，避免跨线程传递 `!Send` 的播放对象。
     /// 返回 `Ok(None)` 表示使用系统默认播放设备，`Ok(Some(name))` 表示已校验通过的指定设备名。
     pub(crate) fn validate_device(device_name: Option<&str>) -> Result<Option<String>, String> {
-        let host = cpal::default_host();
-        let wanted = device_name
-            .map(str::trim)
-            .filter(|name| !name.is_empty() && *name != "default");
-        if let Some(target_name) = wanted {
-            host.output_devices()
-                .map_err(|error| format!("枚举播放设备失败：{error}"))?
-                .find(|candidate| candidate.name().ok().as_deref() == Some(target_name))
-                .ok_or_else(|| {
-                    format!("未找到指定的播放设备「{target_name}」，请检查设备连接或重新选择。")
-                })?;
-            Ok(Some(target_name.to_string()))
-        } else {
-            host.default_output_device()
-                .ok_or_else(|| "当前系统没有可用的默认播放设备。".to_string())?;
-            Ok(None)
+        match resolve_output_route(device_name)? {
+            OutputRoute::Pulse { target } => Ok(target),
+            OutputRoute::Cpal { name } => Ok(name),
         }
     }
 
     /// 打开指定名称的播放设备；`device_name` 为 `None`、空串或 `"default"` 时使用系统默认播放设备。
     pub(crate) fn open(device_name: Option<&str>) -> Result<Self, String> {
+        match resolve_output_route(device_name)? {
+            OutputRoute::Pulse { target } => Self::open_external(target.as_deref()),
+            OutputRoute::Cpal { name } => Self::open_cpal(name.as_deref()),
+        }
+    }
+
+    fn open_external(target: Option<&str>) -> Result<Self, String> {
+        let ring = Arc::new(Mutex::new(ResampleRing::new(EXTERNAL_SAMPLE_RATE)));
+        let (mut child, program) =
+            spawn_external_playback(target, EXTERNAL_SAMPLE_RATE, EXTERNAL_CHANNELS)?;
+        let stdin = match child.stdin.take() {
+            Some(stdin) => stdin,
+            None => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{program} 未提供标准输入管道"));
+            }
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let feeder = match spawn_external_feeder(stdin, ring.clone(), stop.clone(), program) {
+            Ok(feeder) => feeder,
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        };
+        let resolved_name = target.unwrap_or("default").to_string();
+        Ok(Self {
+            _backend: PlaybackBackend::External {
+                _player: ExternalPlayer {
+                    child,
+                    stop,
+                    feeder: Some(feeder),
+                },
+            },
+            ring,
+            output_sample_rate: EXTERNAL_SAMPLE_RATE,
+            channels: EXTERNAL_CHANNELS,
+            sample_format_label: "s16le",
+            device_name: resolved_name,
+        })
+    }
+
+    fn open_cpal(device_name: Option<&str>) -> Result<Self, String> {
         let host = cpal::default_host();
-        let wanted = device_name
-            .map(str::trim)
-            .filter(|name| !name.is_empty() && *name != "default");
+        let wanted = normalize_output_device(device_name);
 
         let device = if let Some(target_name) = wanted {
             host.output_devices()
@@ -158,7 +401,7 @@ impl StreamingAudioPlayer {
             .map_err(|error| format!("启动播放设备「{resolved_name}」音频流失败：{error}"))?;
 
         Ok(Self {
-            _stream: stream,
+            _backend: PlaybackBackend::Cpal { _stream: stream },
             ring,
             output_sample_rate,
             channels,
@@ -269,5 +512,95 @@ mod tests {
         let drained: Vec<f32> = (0..4).map(|_| ring.pop_sample()).collect();
         assert_eq!(drained, vec![3.0, 4.0, 5.0, 6.0]);
         assert_eq!(ring.pop_sample(), 0.0);
+    }
+
+    #[test]
+    fn output_route_prefers_pulse_sinks_and_supports_cpal_fallback() {
+        let pulse = vec![
+            "alsa_output.usb-DAC.analog-stereo".to_string(),
+            "easyeffects_sink".to_string(),
+        ];
+        let cpal = vec!["sysdefault:CARD=DAC".to_string()];
+        assert_eq!(
+            choose_output_route(Some("easyeffects_sink"), Some(&pulse), &cpal, true),
+            Ok(OutputRoute::Pulse {
+                target: Some("easyeffects_sink".to_string())
+            })
+        );
+        assert_eq!(
+            choose_output_route(Some("sysdefault:CARD=DAC"), Some(&pulse), &cpal, true),
+            Ok(OutputRoute::Cpal {
+                name: Some("sysdefault:CARD=DAC".to_string())
+            })
+        );
+        assert_eq!(
+            choose_output_route(None, Some(&pulse), &cpal, false),
+            Ok(OutputRoute::Pulse { target: None })
+        );
+        assert_eq!(
+            choose_output_route(None, Some(&pulse), &[], true),
+            Ok(OutputRoute::Cpal { name: None })
+        );
+        assert_eq!(
+            choose_output_route(None, None, &[], true),
+            Ok(OutputRoute::Cpal { name: None })
+        );
+    }
+
+    #[test]
+    fn output_route_reports_unknown_device_and_missing_default() {
+        let error =
+            choose_output_route(Some("alsa_output.removed"), Some(&[]), &[], false).unwrap_err();
+        assert!(error.contains("alsa_output.removed"), "{error}");
+        assert_eq!(
+            choose_output_route(None, None, &[], false).unwrap_err(),
+            "当前系统没有可用的默认播放设备。"
+        );
+    }
+
+    #[test]
+    fn validate_device_accepts_listed_pulse_sink() {
+        let Some(sinks) = crate::desktop::linux_audio::pulse_sinks() else {
+            return;
+        };
+        let Some(sink) = sinks.first() else {
+            return;
+        };
+        let name = sink.name.clone();
+        assert_eq!(
+            StreamingAudioPlayer::validate_device(Some(&name)),
+            Ok(Some(name))
+        );
+    }
+
+    #[test]
+    fn playback_args_target_selected_sink() {
+        let pw = playback_args("pw-play", Some("easyeffects_sink"), 48_000, 1);
+        assert_eq!(
+            pw.iter().map(String::as_str).collect::<Vec<_>>(),
+            vec![
+                "--raw",
+                "--format",
+                "s16",
+                "--rate",
+                "48000",
+                "--channels",
+                "1",
+                "--target",
+                "easyeffects_sink",
+                "-"
+            ]
+        );
+        let pa = playback_args("paplay", Some("easyeffects_sink"), 48_000, 1);
+        assert_eq!(
+            pa.iter().map(String::as_str).collect::<Vec<_>>(),
+            vec![
+                "--raw",
+                "--format=s16le",
+                "--rate=48000",
+                "--channels=1",
+                "--device=easyeffects_sink"
+            ]
+        );
     }
 }

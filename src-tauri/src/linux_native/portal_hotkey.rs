@@ -429,7 +429,11 @@ mod tests {
             ("MediaTrackNext", "XF86AudioNext"),
             ("MediaTrackPrevious", "XF86AudioPrev"),
         ] {
-            assert_eq!(portal_trigger(shortcut).as_deref(), Some(trigger), "{shortcut}");
+            assert_eq!(
+                portal_trigger(shortcut).as_deref(),
+                Some(trigger),
+                "{shortcut}"
+            );
         }
     }
 }

@@ -11,7 +11,7 @@ use zbus::zvariant::{DynamicType, OwnedValue, Str, Value};
 
 pub(crate) const PORTAL_DEST: &str = "org.freedesktop.portal.Desktop";
 /// 与 Linux 安装包安装的 `say-it-linux.desktop` 文件名一致（Tauri bundler 以 `productName` 命名）；
-/// xdg-desktop-portal 1.20+ 要求宿主应用先登记，1.21.0 起要求 GlobalShortcuts 应用使用有效 AppID。
+/// 较新的 xdg-desktop-portal 要求宿主应用先登记，并校验 GlobalShortcuts 应用的 AppID。
 pub(crate) const HOST_APP_ID: &str = "say-it-linux";
 pub(crate) const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 pub(crate) const REQUEST_INTERFACE: &str = "org.freedesktop.portal.Request";

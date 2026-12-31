@@ -1485,8 +1485,18 @@ pub(crate) fn tray_update_summary(state: &RuntimeState) -> Option<String> {
     }
 }
 
+/// Linux 分支没有应用内安装包渠道（`current_platform_spec` 为 `None`），
+/// 启动检查只会拉取上游签名清单后报「暂不支持应用内下载安装包」，因此不发起；
+/// 其他平台逻辑保持不变。
+fn startup_check_enabled() -> bool {
+    !cfg!(target_os = "linux")
+}
+
 /// 启动后延迟执行一次静默更新检查，并在长驻期间每 24 小时后台复查软件、已安装本地模型与官方插件。
 pub(crate) fn schedule_startup_check(app: AppHandle) {
+    if !startup_check_enabled() {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(STARTUP_CHECK_DELAY).await;
         loop {
@@ -1523,6 +1533,11 @@ pub(crate) fn schedule_startup_check(app: AppHandle) {
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn startup_check_is_disabled_on_linux() {
+        assert_eq!(startup_check_enabled(), cfg!(not(target_os = "linux")));
+    }
 
     #[test]
     fn semver_comparison_handles_stable_and_prerelease() {

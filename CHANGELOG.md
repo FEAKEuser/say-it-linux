@@ -2,14 +2,14 @@
 
 本文件记录对用户可感知的主要功能更新与关键修复。GitHub Releases 会自动读取对应版本的内容作为发布说明。
 
-## [Unreleased] - 2026-12-31
+## [Unreleased]
 
 ### Linux 平台修复
 
 - 修复实时同声传译选择非默认播放设备时必然报「未找到指定的播放设备」的问题：播放设备列表来自 `pactl` 的 PipeWire/PulseAudio sink 名，而播放原先用 cpal/ALSA 设备名匹配，两者不是一套名字。现在按 sink 名经 `pw-play` / `paplay` 指定输出（系统默认与纯 ALSA 设备名仍走 cpal），`easyeffects_sink`、虚拟声卡等可直接选中。
-- Linux 不再在启动后发起应用内更新检查：本分支没有应用内安装包渠道，此前每次启动都会拉取上游签名清单并报「当前系统暂不支持应用内下载安装包」；其他平台行为不变。
+- Linux 启动不再检查应用更新：本分支没有应用内安装包渠道，此前启动检查仍会拉取上游签名清单并在无应用内安装渠道时失败（后台检查静默处理）；本地模型与插件目录刷新保持不变，其他平台行为不变。
 - 安装包依赖补充 `wl-clipboard`（deb 与 rpm）：Wayland 下剪贴板读写优先用 `wl-paste` / `wl-copy`，干净系统缺包时会退回 arboard，在 GNOME Wayland 上可能依赖 XWayland 才能读到原生剪贴板。
-- 非 KDE Wayland 的全局快捷键门户补齐音量、播放、切歌等媒体键映射（`XF86AudioRaiseVolume` 等），并把门户登记的 AppID 修正为安装包实际生成的 `say-it-linux.desktop`，以通过 xdg-desktop-portal 1.21+ 的 AppID 校验；KDE 走 KGlobalAccel 的路径不变。
+- 非 KDE Wayland 的全局快捷键门户补齐音量、播放、切歌等媒体键映射（`XF86AudioRaiseVolume` 等），并把门户登记的 AppID 修正为安装包实际生成的 `say-it-linux`（`say-it-linux.desktop`），以通过较新 xdg-desktop-portal 的 AppID 校验；KDE 走 KGlobalAccel 的路径不变。门户 AppID 由 `say-it` 改为 `say-it-linux` 后，旧授权与快捷键绑定不会继承，升级后首次使用可能需要重新确认。
 
 ## [2.2.12] - 2026-12-21
 

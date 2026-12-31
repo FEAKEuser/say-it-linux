@@ -10,8 +10,9 @@ use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{DynamicType, OwnedValue, Str, Value};
 
 pub(crate) const PORTAL_DEST: &str = "org.freedesktop.portal.Desktop";
-/// 与 Linux 安装包生成的 `say-it.desktop` 文件名一致；xdg-desktop-portal 1.20+ 要求宿主应用先登记。
-pub(crate) const HOST_APP_ID: &str = "say-it";
+/// 与 Linux 安装包安装的 `say-it-linux.desktop` 文件名一致（Tauri bundler 以 `productName` 命名）；
+/// xdg-desktop-portal 1.20+ 要求宿主应用先登记，1.21.0 起要求 GlobalShortcuts 应用使用有效 AppID。
+pub(crate) const HOST_APP_ID: &str = "say-it-linux";
 pub(crate) const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 pub(crate) const REQUEST_INTERFACE: &str = "org.freedesktop.portal.Request";
 pub(crate) const SESSION_INTERFACE: &str = "org.freedesktop.portal.Session";
@@ -146,4 +147,23 @@ pub(crate) fn create_session(
         .ok_or_else(|| "portal 会话结果缺少 session_handle".to_string())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
 
+    #[test]
+    fn host_app_id_matches_installed_desktop_file_name() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.linux.conf.json")).unwrap();
+        let product_name = config["productName"].as_str().expect("productName");
+        assert_eq!(HOST_APP_ID, product_name);
+        let template = config["bundle"]["linux"]["deb"]["desktopTemplate"]
+            .as_str()
+            .expect("desktopTemplate");
+        let template_stem = std::path::Path::new(template)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .expect("desktopTemplate 文件名");
+        assert_eq!(HOST_APP_ID, template_stem);
+    }
+}
